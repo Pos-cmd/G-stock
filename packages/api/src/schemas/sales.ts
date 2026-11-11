@@ -169,6 +169,34 @@ export const paymentLedgerSchema = z.object({
 });
 export type PaymentLedgerInput = z.output<typeof paymentLedgerSchema>;
 
+/**
+ * Regroupement du journal des encaissements : chaque opération (comme le cahier de caisse),
+ * ou un total par jour, par semaine (lundi → dimanche) ou par mois.
+ */
+export const CASHBOOK_GROUPS = ["entry", "day", "week", "month"] as const;
+export type CashbookGroup = (typeof CASHBOOK_GROUPS)[number];
+
+/** Journal des encaissements de tout le magasin : l'argent reçu, moins l'argent rendu. */
+export const cashbookSchema = z.object({
+  from: z.date().nullish(),
+  groupBy: z.enum(CASHBOOK_GROUPS).default("day"),
+  method: z.enum(PAYMENT_METHODS).nullish(),
+  page: z.number().int().min(1).default(1),
+  pageSize: z
+    .number()
+    .int()
+    .min(1)
+    .max(MAX_PAGE_SIZE)
+    .default(DEFAULT_PAGE_SIZE),
+  /** Client ou n° de vente. */
+  search: z.string().trim().nullish(),
+  /** Paiements annulés (erreur de saisie, vente annulée le jour même) : barrés, sans compter. */
+  showCancelled: z.boolean().default(false),
+  sort: sortSchema(["date"] as const),
+  to: z.date().nullish(),
+});
+export type CashbookInput = z.output<typeof cashbookSchema>;
+
 export const paymentCancelSchema = z.object({
   id: idSchema,
   reason: reasonSchema,

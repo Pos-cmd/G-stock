@@ -45,6 +45,31 @@ const sale = useQuery(
 const data = computed(() => sale.data.value);
 const isActive = computed(() => data.value?.status === "active");
 
+/**
+ * Paiements annulés (erreurs de saisie) d'une vente active : masqués par défaut, un bouton les
+ * montre. Sur une vente annulée, ils restent tous visibles : c'est ce que l'annulation a touché.
+ */
+const showCancelledPayments = ref(false);
+const cancelledPaymentCount = computed(
+  () =>
+    (data.value?.payments ?? []).filter((payment) => payment.cancelledAt)
+      .length
+);
+const cancelledPaymentsToggleLabel = computed(() => {
+  if (showCancelledPayments.value) {
+    return "Masquer les paiements annulés";
+  }
+  return cancelledPaymentCount.value > 1
+    ? `Voir les ${cancelledPaymentCount.value} paiements annulés`
+    : "Voir le paiement annulé";
+});
+const visiblePayments = computed(() =>
+  (data.value?.payments ?? []).filter(
+    (payment) =>
+      !payment.cancelledAt || showCancelledPayments.value || !isActive.value
+  )
+);
+
 useHead({ title: () => data.value?.reference ?? "Vente" });
 
 const paymentOpen = ref(false);
@@ -537,13 +562,13 @@ const columns: TableColumn<SaleItem>[] = [
           title="Paiements de cette vente"
           :icon="icons.payment"
         >
-          <p v-if="data.payments.length === 0" class="text-muted text-sm">
+          <p v-if="visiblePayments.length === 0" class="text-muted text-sm">
             Aucun paiement rattaché. Les paiements libres du client soldent ses
             ventes les plus anciennes d'abord.
           </p>
           <ul v-else class="divide-default divide-y text-sm">
             <li
-              v-for="payment in data.payments"
+              v-for="payment in visiblePayments"
               :key="payment.id"
               class="flex items-start justify-between gap-4 py-2"
             >
@@ -592,6 +617,16 @@ const columns: TableColumn<SaleItem>[] = [
               </div>
             </li>
           </ul>
+          <UButton
+            v-if="isActive && cancelledPaymentCount > 0"
+            color="neutral"
+            variant="link"
+            size="xs"
+            :icon="showCancelledPayments ? icons.eyeOff : icons.eye"
+            :label="cancelledPaymentsToggleLabel"
+            class="px-0"
+            @click="showCancelledPayments = !showCancelledPayments"
+          />
         </UPageCard>
       </div>
 

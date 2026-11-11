@@ -1528,14 +1528,20 @@ const paymentMethodFor = (reseller: boolean) =>
     { value: "bank" as const, weight: reseller ? 8 : 0 },
   ]) ?? "cash";
 
-/** Annulation le jour même (rare) : le stock revient. */
-const maybeCancel = async (executor: Executor, saleId: string, lines: SaleLine[]) => {
+/** Annulation le jour même (rare), une heure après la vente : le stock revient. */
+const maybeCancel = async (
+  executor: Executor,
+  saleId: string,
+  lines: SaleLine[],
+  cancelledAt: Date,
+) => {
   if (!chance(0.004)) {
     return false;
   }
   await cancelSale(
     executor,
     {
+      cancelledAt,
       id: saleId,
       reason: pick([
         "Erreur de saisie : mauvais produit.",
@@ -1632,7 +1638,7 @@ const sellOne = async (
     line.product.stock -= line.qty;
   }
   stats.sales += 1;
-  if (await maybeCancel(executor, sale.id, lines)) {
+  if (await maybeCancel(executor, sale.id, lines, atTime(day, hour + 1))) {
     return;
   }
   if (credit) {

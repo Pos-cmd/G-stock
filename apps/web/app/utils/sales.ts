@@ -12,12 +12,13 @@ export interface SalesFilterState {
   paymentState: "paid" | "due" | typeof ALL;
 }
 
+/** Par défaut, les ventes annulées sont masquées : elles faussent la lecture de l'historique. */
 export const emptySalesFilters = (): SalesFilterState => ({
   from: "",
   paymentState: ALL,
   productId: undefined,
   search: "",
-  status: ALL,
+  status: "active",
   to: "",
 });
 

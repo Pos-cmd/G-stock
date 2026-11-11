@@ -3,6 +3,7 @@ import { z } from "zod";
 import { protectedProcedure } from "../index";
 import { byIdSchema, idSchema } from "../schemas/common";
 import {
+  cashbookSchema,
   paymentCancelSchema,
   paymentInputSchema,
   paymentLedgerSchema,
@@ -18,6 +19,7 @@ import {
   saleReturnSchema,
   saleUpdateSchema,
 } from "../schemas/sales";
+import { cashbook } from "../services/cashbook";
 import { invalidateLedgers } from "../services/customers";
 import {
   addSaleDiscount,
@@ -162,6 +164,11 @@ export const paymentsRouter = {
   cancel: protectedProcedure
     .input(paymentCancelSchema)
     .handler(({ context, input }) => cancelPayment(context.db, input)),
+
+  /** Journal des encaissements du magasin (onglet « Encaissements » des ventes). */
+  cashbook: protectedProcedure
+    .input(cashbookSchema)
+    .handler(({ context, input }) => cashbook(context.db, input)),
 
   create: protectedProcedure
     .input(paymentInputSchema)

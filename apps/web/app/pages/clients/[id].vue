@@ -214,7 +214,7 @@ const confirmDelete = async () => {
         <template #sales>
           <div class="space-y-3 pt-2">
             <SalesTable
-              :filters="filters"
+              v-model:filters="filters"
               :customer-id="customerId"
               :show-customer="false"
             >

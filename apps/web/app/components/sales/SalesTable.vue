@@ -11,15 +11,19 @@ import type { SaleRow } from "~/types/api";
 const icons = useIcons();
 
 /** Historique paginé des ventes, avec les totaux de la sélection. */
-const {
-  customerId = null,
-  filters,
-  showCustomer = true,
-} = defineProps<{
-  filters: SalesFilterState;
+const { customerId = null, showCustomer = true } = defineProps<{
   customerId?: string | null;
   showCustomer?: boolean;
 }>();
+const filters = defineModel<SalesFilterState>("filters", { required: true });
+
+/** Ventes annulées : masquées par défaut, l'interrupteur du tableau les montre (barrées). */
+const showCancelled = computed({
+  get: () => filters.value.status !== "active",
+  set: (value: boolean) => {
+    filters.value = { ...filters.value, status: value ? ALL : "active" };
+  },
+});
 
 /** `stacked` : les filtres sont dans le menu « Filtres », l'un sous l'autre. */
 defineSlots<{ filters?: (props: { stacked: boolean }) => unknown }>();
@@ -42,11 +46,11 @@ const sort = computed(() => {
   return first && id ? { desc: first.desc, id } : null;
 });
 // La recherche se tape dans le tableau ; le serveur cherche (référence, client).
-const search = ref(filters.search);
+const search = ref(filters.value.search);
 const debouncedSearch = refDebounced(search, SEARCH_DEBOUNCE_MS);
 
 const input = computed(() => ({
-  ...toSaleListInput({ ...filters, search: debouncedSearch.value }, customerId ?? undefined),
+  ...toSaleListInput({ ...filters.value, search: debouncedSearch.value }, customerId ?? undefined),
   page: page.value,
   pageSize: pageSize.value,
   sort: sort.value,
@@ -62,10 +66,10 @@ watch(
 const activeFilters = computed(
   () =>
     [
-      filters.from || filters.to,
-      filters.productId,
-      filters.status !== ALL,
-      filters.paymentState !== ALL,
+      filters.value.from || filters.value.to,
+      filters.value.productId,
+      filters.value.status !== emptySalesFilters().status,
+      filters.value.paymentState !== ALL,
     ].filter(Boolean).length,
 );
 
@@ -152,6 +156,9 @@ const columns = computed<TableColumn<SaleRow>[]>(() => [
     >
       <template v-if="$slots.filters" #filters="{ stacked }">
         <slot name="filters" :stacked="stacked" />
+      </template>
+      <template #toolbar>
+        <USwitch v-model="showCancelled" label="Ventes annulées" />
       </template>
       <template #reference-cell="{ row }">
         <NuxtLink :to="`/ventes/${row.original.id}`" class="group block">

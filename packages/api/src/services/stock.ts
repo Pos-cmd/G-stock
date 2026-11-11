@@ -418,11 +418,39 @@ const resolveParties = async (
 };
 
 /**
+ * Mouvement neutralisé par une annulation de vente : la sortie de la vente (et ses modifications)
+ * et le retour en stock de l'annulation elle-même, qui s'annulent l'un l'autre. Tout mouvement
+ * d'une vente enregistré jusqu'à sa dernière annulation compte pour rien ; après une restauration,
+ * seuls les mouvements de la restauration restent. Les identifiants (UUID v7) suivent l'ordre
+ * d'enregistrement.
+ */
+const voidedBySaleCancellation = (
+  referenceType: SQL,
+  referenceId: SQL,
+  movementId: SQL
+) => sql`(${referenceType} = 'sale' and exists (
+  select 1 from ${stockMovements} as cancellation
+  where cancellation.reference_type = 'sale'
+    and cancellation.reference_id = ${referenceId}
+    and cancellation.type = 'in'
+    and cancellation.reason like 'Annulation %'
+    and cancellation.id >= ${movementId}
+))`;
+
+const voidedSql = voidedBySaleCancellation(
+  sql`${stockMovements.referenceType}`,
+  sql`${stockMovements.referenceId}`,
+  sql`${stockMovements.id}`
+);
+
+/**
  * Stock du produit juste après un mouvement : somme de tous ses mouvements jusqu'à celui-ci.
  * Calculé sur tout l'historique du produit, donc juste même quand la page est filtrée par date.
- * À quantité et identifiant égaux (deux mouvements le même jour), l'identifiant départage.
+ * À date égale (deux mouvements le même jour), l'identifiant départage, dans l'ordre
+ * d'enregistrement : le tableau trie les mouvements de la même façon.
+ * Sans les annulations, le stock se lit comme si les ventes annulées n'avaient jamais eu lieu.
  */
-const stockAfterSql = sql<number>`coalesce((
+const stockAfterSql = (withVoided: boolean) => sql<number>`coalesce((
   select sum(m2.qty) from ${stockMovements} as m2
   where m2.product_id = ${stockMovements.productId}
     and (
@@ -432,6 +460,7 @@ const stockAfterSql = sql<number>`coalesce((
         and m2.id <= ${stockMovements.id}
       )
     )
+    ${withVoided ? sql`` : sql`and not ${voidedBySaleCancellation(sql`m2.reference_type`, sql`m2.reference_id`, sql`m2.id`)}`}
 ), 0)`;
 
 export const listMovements = async (
@@ -444,6 +473,10 @@ export const listMovements = async (
   }
   if (filters.type) {
     conditions.push(eq(stockMovements.type, filters.type));
+  }
+  // Ventes annulées : leur sortie et leur retour en stock sont masqués, sauf à la demande.
+  if (!filters.showCancelled) {
+    conditions.push(sql`not ${voidedSql}`);
   }
   // Bornes sur la date de l'opération : c'est elle que l'on cherche, pas la date de saisie.
   if (filters.from) {
@@ -493,18 +526,20 @@ export const listMovements = async (
         reason: stockMovements.reason,
         referenceId: stockMovements.referenceId,
         referenceType: stockMovements.referenceType,
-        stockAfter: stockAfterSql,
+        stockAfter: stockAfterSql(filters.showCancelled === true),
         type: stockMovements.type,
         unitCostFcfa: stockMovements.unitCostFcfa,
+        voided: sql<number>`${voidedSql}`,
       })
       .from(stockMovements)
       .innerJoin(products, eq(products.id, stockMovements.productId))
       .innerJoin(stockLots, eq(stockLots.id, stockMovements.lotId))
       .leftJoin(user, eq(user.id, stockMovements.createdBy))
       .where(where)
+      // Même sens pour le départage : à date égale, l'ordre d'enregistrement, comme le stock après.
       .orderBy(
         descending ? desc(sortColumn) : asc(sortColumn),
-        desc(stockMovements.id)
+        descending ? desc(stockMovements.id) : asc(stockMovements.id)
       )
       .limit(filters.pageSize)
       .offset((filters.page - 1) * filters.pageSize),
@@ -520,7 +555,11 @@ export const listMovements = async (
   return {
     items: items.map((item) => {
       const key = partyKey(item.referenceType, item.referenceId);
-      return { ...item, party: key ? (parties.get(key) ?? null) : null };
+      return {
+        ...item,
+        party: key ? (parties.get(key) ?? null) : null,
+        voided: Boolean(item.voided),
+      };
     }),
     total: totals?.total ?? 0,
   };

@@ -873,6 +873,63 @@ describe("mouvements de vente", () => {
     });
     expect(none).toHaveLength(0);
   });
+
+  it("masque les ventes annulées et garde un stock après cohérent avec l'ordre", async () => {
+    const { awa, moussa, wax } = await setup();
+    const line = (qty: number) => [
+      { productId: wax.id, qty, unitPriceFcfa: 1500 },
+    ];
+    // Trois ventes le même jour : l'ordre d'enregistrement départage.
+    await sell({ customerId: awa.id, lines: line(3), saleDate: MARCH_1 });
+    const mistake = await sell({
+      customerId: moussa.id,
+      lines: line(4),
+      saleDate: MARCH_1,
+    });
+    await sell({ customerId: awa.id, lines: line(1), saleDate: MARCH_1 });
+    await db.transaction((tx) =>
+      cancelSale(tx, { id: mistake.id, reason: "Erreur de saisie" })
+    );
+
+    const list = async (showCancelled: boolean, desc = false) => {
+      const { items } = await listMovements(db, {
+        page: 1,
+        pageSize: 100,
+        productId: wax.id,
+        showCancelled,
+        sort: { desc, id: "occurredAt" },
+      });
+      return items;
+    };
+    /** Le stock après de chaque ligne vaut la somme des lignes au-dessus d'elle. */
+    const expectRunningStock = (items: Awaited<ReturnType<typeof list>>) => {
+      let stock = 0;
+      for (const item of items) {
+        stock += item.qty;
+        expect(item.stockAfter).toBeCloseTo(stock);
+      }
+    };
+
+    const visible = await list(false);
+    expect(visible.some((item) => item.voided)).toBe(false);
+    expect(visible.some((item) => item.referenceId === mistake.id)).toBe(false);
+    expectRunningStock(visible);
+    expect(visible.at(-1)?.stockAfter).toBe(11);
+
+    const all = await list(true);
+    const voided = all.filter((item) => item.voided);
+    expect(voided.length).toBeGreaterThanOrEqual(2);
+    expect(voided.every((item) => item.referenceId === mistake.id)).toBe(true);
+    expect(voided.reduce((sum, item) => sum + item.qty, 0)).toBeCloseTo(0);
+    expectRunningStock(all);
+    expect(all.at(-1)?.stockAfter).toBe(11);
+
+    // Du plus récent au plus ancien : exactement l'ordre inverse.
+    const descending = await list(true, true);
+    expect(descending.map((item) => item.id)).toEqual(
+      all.map((item) => item.id).toReversed()
+    );
+  });
 });
 
 describe("modification d'une vente", () => {

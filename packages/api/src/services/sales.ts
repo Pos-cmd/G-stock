@@ -1043,9 +1043,10 @@ export const listSales = async (executor: Executor, filters: SaleFilters) => {
   const where = and(...conditions);
   const sortColumn = SALE_SORT_SQL[filters.sort?.id ?? "saleDate"];
   const descending = filters.sort ? filters.sort.desc : true;
+  // À valeur égale (même date), l'ordre d'enregistrement, dans le sens du tri choisi.
   const order = [
     descending ? desc(sortColumn) : asc(sortColumn),
-    desc(sales.id),
+    descending ? desc(sales.id) : asc(sales.id),
   ];
 
   const rowQuery = () =>
@@ -1261,7 +1262,8 @@ export const productSalesSummary = async (
  */
 export const cancelSale = async (
   executor: Executor,
-  params: { id: string; reason: string },
+  /** `cancelledAt` : maintenant par défaut (seule la démo date ses annulations). */
+  params: { cancelledAt?: Date; id: string; reason: string },
   userId?: string | null
 ) => {
   const sale = await getSaleRow(executor, params.id);
@@ -1284,7 +1286,7 @@ export const cancelSale = async (
       : [];
   const lotsByItem = Map.groupBy(lots, (lot) => lot.saleItemId);
 
-  const now = new Date();
+  const now = params.cancelledAt ?? new Date();
   for (const item of items) {
     // oxlint-disable-next-line no-await-in-loop
     await returnToLots(executor, {

@@ -21,6 +21,17 @@ const supplier = useQuery(
 );
 const data = computed(() => supplier.data.value);
 
+/** Commandes annulées : masquées par défaut, l'interrupteur les montre. */
+const showCancelledOrders = ref(false);
+const cancelledOrderCount = computed(
+  () => (data.value?.orders ?? []).filter((order) => order.status === "cancelled").length,
+);
+const visibleOrders = computed(() =>
+  (data.value?.orders ?? []).filter(
+    (order) => showCancelledOrders.value || order.status !== "cancelled",
+  ),
+);
+
 useHead({ title: computed(() => data.value?.name ?? "Fournisseur") });
 
 const formOpen = ref(false);
@@ -263,10 +274,16 @@ const orderColumns: TableColumn<OrderRow>[] = [
         search-placeholder="Référence…"
         :item-label="['commande', 'commandes']"
         storage-key="supplier-orders"
-        :data="data?.orders ?? []"
+        :data="visibleOrders"
         :columns="orderColumns"
         :loading="supplier.isFetching.value"
       >
+        <template v-if="cancelledOrderCount > 0" #toolbar>
+          <USwitch
+            v-model="showCancelledOrders"
+            :label="`Commandes annulées (${cancelledOrderCount})`"
+          />
+        </template>
         <template #reference-cell="{ row }">
           <NuxtLink
             :to="`/achats/${row.original.id}`"

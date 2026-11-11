@@ -3,6 +3,7 @@ import { isUuid } from "@G-stock/core/ids";
 import type { TabsItem } from "@nuxt/ui";
 
 import PagePanel from "~/components/layout/PagePanel.vue";
+import CashbookPanel from "~/components/sales/CashbookPanel.vue";
 import ProductSalesTable from "~/components/sales/ProductSalesTable.vue";
 import SalesFilters from "~/components/sales/SalesFilters.vue";
 import SalesTable from "~/components/sales/SalesTable.vue";
@@ -31,10 +32,20 @@ watch(
   },
 );
 
-const view = ref<"products" | "sales">("sales");
+// `?vue=encaissements` ouvre directement le journal des encaissements.
+type SalesView = "cash" | "products" | "sales";
+const viewFromQuery = (): SalesView => (route.query.vue === "encaissements" ? "cash" : "sales");
+const view = ref<SalesView>(viewFromQuery());
+watch(
+  () => route.query.vue,
+  () => {
+    view.value = viewFromQuery();
+  },
+);
 const views: TabsItem[] = [
   { label: "Ventes", value: "sales" },
   { label: "Par produit", value: "products" },
+  { label: "Encaissements", value: "cash" },
 ];
 </script>
 
@@ -42,7 +53,12 @@ const views: TabsItem[] = [
   <PagePanel id="sales" title="Ventes">
     <template #description>
       <template v-if="view === 'sales'">Chaque vente, son encaissement et sa marge.</template>
-      <template v-else>Quantités vendues et marge par produit, sur la période choisie.</template>
+      <template v-else-if="view === 'products'">
+        Quantités vendues et marge par produit, sur la période choisie.
+      </template>
+      <template v-else>
+        L'argent réellement reçu, moins l'argent rendu, avec le cumul depuis le début de la période.
+      </template>
     </template>
     <template #tabs>
       <UTabs v-model="view" :items="views" :content="false" />
@@ -51,15 +67,16 @@ const views: TabsItem[] = [
       <UButton :icon="icons.plus" label="Nouvelle vente" @click="create.openSale()" />
     </template>
 
-    <SalesTable v-if="view === 'sales'" :filters="filters">
+    <SalesTable v-if="view === 'sales'" v-model:filters="filters">
       <template #filters="{ stacked }">
         <SalesFilters v-model="filters" :stacked="stacked" />
       </template>
     </SalesTable>
-    <ProductSalesTable v-else :from="filters.from" :to="filters.to">
+    <ProductSalesTable v-else-if="view === 'products'" :from="filters.from" :to="filters.to">
       <template #filters="{ stacked }">
         <SalesFilters v-model="filters" period-only :stacked="stacked" />
       </template>
     </ProductSalesTable>
+    <CashbookPanel v-else />
   </PagePanel>
 </template>

@@ -45,6 +45,21 @@ const paidRatio = computed(() =>
     : 0,
 );
 const canPay = computed(() => order.status !== "cancelled");
+
+/** Versements annulés (erreurs de saisie) : masqués par défaut, un bouton les montre. */
+const showCancelled = ref(false);
+const cancelledCount = computed(() => order.payments.filter((entry) => entry.cancelledAt).length);
+const toggleLabel = computed(() => {
+  if (showCancelled.value) {
+    return "Masquer les versements annulés";
+  }
+  return cancelledCount.value > 1
+    ? `Voir les ${cancelledCount.value} versements annulés`
+    : "Voir le versement annulé";
+});
+const visiblePayments = computed(() =>
+  order.payments.filter((entry) => showCancelled.value || !entry.cancelledAt),
+);
 const exchange = computed(() => payment.value.exchangeDifferenceFcfa);
 
 const amountOf = (entry: PurchaseOrderDetail["payments"][number]) =>
@@ -148,9 +163,9 @@ const confirmCancel = async (reason: string) => {
         :description="`Les lots ont été valorisés à la réception avec ${formatFcfa(order.costs.goodsFcfa)} de marchandise ; avec les versements, elle revient à ${formatFcfa(payment.goodsFcfa)}. Les lots ne sont pas recalculés.`"
       />
 
-      <ul v-if="order.payments.length > 0" class="divide-default divide-y text-sm">
+      <ul v-if="visiblePayments.length > 0" class="divide-default divide-y text-sm">
         <li
-          v-for="entry in order.payments"
+          v-for="entry in visiblePayments"
           :key="entry.id"
           class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2"
           :class="entry.cancelledAt ? 'opacity-60' : ''"
@@ -187,6 +202,16 @@ const confirmCancel = async (reason: string) => {
         </li>
       </ul>
       <p v-else class="text-dimmed text-sm">Aucun versement enregistré.</p>
+      <UButton
+        v-if="cancelledCount > 0"
+        color="neutral"
+        variant="link"
+        size="xs"
+        :icon="showCancelled ? icons.eyeOff : icons.eye"
+        :label="toggleLabel"
+        class="px-0"
+        @click="showCancelled = !showCancelled"
+      />
     </div>
 
     <SupplierPaymentModal v-model:open="addOpen" :order="order" />

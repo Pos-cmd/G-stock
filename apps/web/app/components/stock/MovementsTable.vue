@@ -9,6 +9,7 @@ import {
 import { MOVEMENT_TYPE_LABELS } from "@G-stock/core/labels";
 import type { TableColumn } from "@nuxt/ui";
 import { keepPreviousData, useQuery } from "@tanstack/vue-query";
+import type { Row } from "@tanstack/vue-table";
 
 import DataTable from "~/components/common/DataTable.vue";
 import type { StockMovementRow } from "~/types/api";
@@ -26,6 +27,7 @@ const { filters = {}, showProduct = true } = defineProps<{
 /** `stacked` : les filtres sont dans le menu « Filtres », l'un sous l'autre. */
 defineSlots<{ filters?: (props: { stacked: boolean }) => unknown }>();
 
+const icons = useIcons();
 const { $orpc } = useNuxtApp();
 const page = ref(1);
 const pageSize = ref(25);
@@ -33,6 +35,8 @@ const SEARCH_DEBOUNCE_MS = 300;
 const search = ref("");
 const debouncedSearch = refDebounced(search, SEARCH_DEBOUNCE_MS);
 const sorting = ref<{ desc: boolean; id: string }[]>([]);
+/** Ventes annulées : leur sortie et leur retour en stock, masqués par défaut. */
+const showCancelled = ref(false);
 const MOVEMENT_SORT_KEYS = [
   "occurredAt",
   "createdAt",
@@ -45,7 +49,7 @@ const sort = computed(() => {
   const id = MOVEMENT_SORT_KEYS.find((key) => key === first?.id);
   return first && id ? { desc: first.desc, id } : null;
 });
-watch([debouncedSearch, sort], () => {
+watch([debouncedSearch, sort, showCancelled], () => {
   page.value = 1;
 });
 
@@ -72,6 +76,7 @@ const movements = useQuery(
         page: page.value,
         pageSize: pageSize.value,
         search: debouncedSearch.value || null,
+        showCancelled: showCancelled.value,
         sort: sort.value,
       },
     }),
@@ -88,6 +93,13 @@ const typeColors = {
 /** La vente du client, ou la commande du fournisseur, d'où vient le mouvement. */
 const partyLink = (party: NonNullable<StockMovementRow["party"]>) =>
   party.kind === "customer" ? `/ventes/${party.id}` : `/achats/${party.id}`;
+
+/** Mouvement d'une vente annulée : affiché en retrait, il ne compte pas dans le stock. */
+const rowMeta = {
+  class: {
+    tr: (row: Row<StockMovementRow>) => (row.original.voided ? "opacity-60" : ""),
+  },
+};
 
 const rightAligned = { class: { td: "text-right", th: "text-right" } };
 const columns = computed<TableColumn<StockMovementRow>[]>(() => [
@@ -120,7 +132,16 @@ const columns = computed<TableColumn<StockMovementRow>[]>(() => [
     search-placeholder="Produit, lot, motif, client…"
     :item-label="['mouvement', 'mouvements']"
     storage-key="movements-v2"
+    :meta="rowMeta"
   >
+    <template #toolbar>
+      <UTooltip
+        text="Une vente annulée laisse une sortie et son retour en stock, qui s'annulent : affichez-les pour les voir."
+      >
+        <USwitch v-model="showCancelled" label="Ventes annulées" />
+      </UTooltip>
+    </template>
+
     <template v-if="$slots.filters" #filters="{ stacked }">
       <slot name="filters" :stacked="stacked" />
     </template>
@@ -155,15 +176,33 @@ const columns = computed<TableColumn<StockMovementRow>[]>(() => [
     </template>
 
     <template #type-cell="{ row }">
-      <UBadge :color="typeColors[row.original.type]" variant="subtle" size="sm">
-        {{ MOVEMENT_TYPE_LABELS[row.original.type] }}
-      </UBadge>
+      <div class="flex flex-col items-start gap-1">
+        <UBadge
+          :color="typeColors[row.original.type]"
+          variant="subtle"
+          size="sm"
+        >
+          {{ MOVEMENT_TYPE_LABELS[row.original.type] }}
+        </UBadge>
+        <UBadge
+          v-if="row.original.voided"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          :icon="icons.cancel"
+        >
+          Vente annulée
+        </UBadge>
+      </div>
     </template>
 
     <template #qty-cell="{ row }">
       <span
         class="font-medium tabular-nums"
-        :class="row.original.qty >= 0 ? 'text-success' : 'text-error'"
+        :class="[
+          row.original.qty >= 0 ? 'text-success' : 'text-error',
+          row.original.voided ? 'line-through' : '',
+        ]"
       >
         {{ row.original.qty > 0 ? "+" : ""
         }}{{ formatQty(row.original.qty, row.original.productUnit) }}

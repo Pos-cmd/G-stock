@@ -17,11 +17,13 @@ const create = useCreateDialogs();
 useHead({ title: "Commandes fournisseurs" });
 
 const ALL = "all";
+/** Toutes sauf les annulées : le choix par défaut. */
+const NOT_CANCELLED = "not_cancelled";
 
 const { $orpc } = useNuxtApp();
 const route = useRoute();
 
-const status = ref<PurchaseOrderStatus | typeof ALL>(ALL);
+const status = ref<PurchaseOrderStatus | typeof ALL | typeof NOT_CANCELLED>(NOT_CANCELLED);
 // Lien « commandes de ce fournisseur » depuis la page Fournisseurs.
 const supplierId = ref<string | undefined>(
   isUuid(route.query.fournisseur) ? route.query.fournisseur : undefined,
@@ -31,7 +33,7 @@ const orders = useQuery(
   computed(() => ({
     ...$orpc.purchases.list.queryOptions({
       input: {
-        status: status.value === ALL ? null : status.value,
+        status: status.value === ALL || status.value === NOT_CANCELLED ? null : status.value,
         supplierId: supplierId.value ?? null,
       },
     }),
@@ -41,17 +43,31 @@ const orders = useQuery(
 const suppliers = useQuery($orpc.suppliers.list.queryOptions());
 
 const statusItems = [
-  { label: "Tous les statuts", value: ALL },
+  { label: "Sans les annulées", value: NOT_CANCELLED },
+  { label: "Avec les annulées", value: ALL },
   ...Object.entries(PURCHASE_ORDER_STATUS_LABELS).map(([value, label]) => ({ label, value })),
 ];
+/** Commandes annulées : masquées par défaut, l'interrupteur les montre. */
+const showCancelled = computed({
+  get: () => status.value !== NOT_CANCELLED,
+  set: (value: boolean) => {
+    status.value = value ? ALL : NOT_CANCELLED;
+  },
+});
+const visibleOrders = computed(() => {
+  const rows = orders.data.value ?? [];
+  return status.value === NOT_CANCELLED
+    ? rows.filter((order) => order.status !== "cancelled")
+    : rows;
+});
 const supplierItems = computed(() =>
   (suppliers.data.value ?? []).map((supplier) => ({ label: supplier.name, value: supplier.id })),
 );
 
 const totals = computed(() => {
-  const rows = (orders.data.value ?? []).filter((order) => order.status !== "cancelled");
+  const rows = visibleOrders.value.filter((order) => order.status !== "cancelled");
   return {
-    count: orders.data.value?.length ?? 0,
+    count: rows.length,
     value: rows.reduce((sum, order) => sum + order.totalFcfa, 0),
   };
 });
@@ -98,7 +114,7 @@ const columns: TableColumn<PurchaseOrderRow>[] = [
 
     <div class="space-y-3">
       <DataTable
-        :data="orders.data.value ?? []"
+        :data="visibleOrders"
         :columns="columns"
         :loading="orders.isFetching.value"
         :search-text="orderSearchText"
@@ -119,6 +135,9 @@ const columns: TableColumn<PurchaseOrderRow>[] = [
               :class="stacked ? 'w-full' : 'w-56'"
             />
           </UFieldGroup>
+        </template>
+        <template #toolbar>
+          <USwitch v-model="showCancelled" label="Commandes annulées" />
         </template>
 
         <template #reference-cell="{ row }">

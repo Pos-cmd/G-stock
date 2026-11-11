@@ -32,11 +32,9 @@ const productItems = computed(() =>
 );
 
 const statusItems = [
-  { label: "Tous les statuts", value: ALL },
-  ...Object.entries(SALE_STATUS_LABELS).map(([value, label]) => ({
-    label,
-    value,
-  })),
+  { label: "Sans les annulées", value: "active" },
+  { label: "Avec les annulées", value: ALL },
+  { label: `${SALE_STATUS_LABELS.cancelled}s seulement`, value: "cancelled" },
 ];
 const paymentItems = [
   { label: "Payées ou non", value: ALL },

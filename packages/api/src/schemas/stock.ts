@@ -54,6 +54,8 @@ export const movementListSchema = z.object({
   productId: idSchema.nullish(),
   /** Produit, code de lot, motif, client ou fournisseur. */
   search: z.string().trim().nullish(),
+  /** Mouvements des ventes annulées (sortie puis retour en stock) : masqués par défaut. */
+  showCancelled: z.boolean().optional(),
   sort: sortSchema(MOVEMENT_SORT_COLUMNS),
   to: z.date().nullish(),
   type: z.enum(MOVEMENT_TYPES).nullish(),
