@@ -32,6 +32,14 @@ tauri-plugin-window-state = "2"
 win32job = "2"
 winreg = "0.56"
 
+# Debug allégé : numéros de ligne seulement pour notre code (les backtraces restent lisibles),
+# aucune info de débogage pour les dépendances. Divise la taille de target/debug.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 codegen-units = 1
 lto = true

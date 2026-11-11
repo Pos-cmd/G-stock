@@ -36,9 +36,11 @@ pnpm dev:demo    # http://localhost:3003, à côté du serveur habituel (3001)
 `apps/desktop` emballe G-stock dans une application Tauri qui s'installe et se lance sans terminal. L'interface et l'API restent celles de `apps/web` : l'application lance le serveur construit (`apps/web/.output`) avec un Node.js embarqué, puis l'affiche dans sa fenêtre à l'adresse `http://127.0.0.1:3210`.
 
 ```bash
-pnpm desktop:build   # installateur : apps/desktop/src-tauri/target/release/bundle/nsis/G-stock_<version>_x64-setup.exe
+pnpm desktop:build   # installateur : <target>/release/bundle/nsis/G-stock_<version>_x64-setup.exe
 pnpm desktop:dev     # fenêtre de développement, sur le dernier build web (pnpm --filter web build)
 ```
+
+`<target>` est `apps/desktop/src-tauri/target`, sauf si Cargo est réglé sur un dossier partagé (`CARGO_TARGET_DIR` ou `build.target-dir` dans `~/.cargo/config.toml`) ; `cargo metadata --no-deps` dans `src-tauri` l'indique. Cargo ne supprime jamais les anciennes compilations : le dossier grossit à chaque changement de dépendances. Nettoyez-le de temps en temps avec `cargo sweep --time 7` (ou `cargo clean`).
 
 Prérequis de build : Rust (`rustup`) et Visual Studio Build Tools (C++). WebView2 est déjà présent sur Windows 11.
 

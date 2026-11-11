@@ -30,7 +30,15 @@ const desktopDir = fileURLToPath(new URL("..", import.meta.url));
 const tauriDir = path.join(desktopDir, "src-tauri");
 const configFile = path.join(tauriDir, "tauri.conf.json");
 const cargoFile = path.join(tauriDir, "Cargo.toml");
-const bundleDir = path.join(tauriDir, "target/release/bundle/nsis");
+/** Dossier de compilation réel : src-tauri/target, ou celui fixé par CARGO_TARGET_DIR / build.target-dir. */
+const cargoTargetDir = () => {
+  const metadata = execFileSync("cargo", ["metadata", "--format-version", "1", "--no-deps"], {
+    cwd: tauriDir,
+    encoding: "utf8",
+  });
+  return JSON.parse(metadata).target_directory;
+};
+const bundleDir = path.join(cargoTargetDir(), "release/bundle/nsis");
 const manifestFile = path.join(bundleDir, "latest.json");
 
 const fail = (message) => {
