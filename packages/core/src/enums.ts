@@ -16,6 +16,8 @@ export const MOVEMENT_REFERENCE_TYPES = [
   "sale",
   "manual",
   "unpack",
+  // Perte constatée après coup sur un lot (casse, avarie, vol) : un ajustement avec son motif.
+  "loss",
 ] as const;
 export type MovementReferenceType = (typeof MOVEMENT_REFERENCE_TYPES)[number];
 
@@ -39,8 +41,11 @@ export const ALLOCATION_METHODS = [
 ] as const;
 export type AllocationMethod = (typeof ALLOCATION_METHODS)[number];
 
-/** Base du prix d'achat d'une ligne : par unité de stock, ou à la tonne. */
-export const PRICING_BASES = ["unit", "weight"] as const;
+/**
+ * Base du prix d'achat d'une ligne : par unité de stock, à la tonne, ou par pièce contenue dans
+ * l'unité (prix d'une pièce × pièces par carton × nombre de cartons).
+ */
+export const PRICING_BASES = ["unit", "weight", "piece"] as const;
 export type PricingBasis = (typeof PRICING_BASES)[number];
 
 /** Devise dans laquelle un frais d'approche a été payé ; il est converti en FCFA. */

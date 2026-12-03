@@ -1,3 +1,4 @@
+import { unitPriceOfStockUnit } from "@G-stock/core/purchasing";
 import { computeSimulation } from "@G-stock/core/simulation";
 import type { Executor } from "@G-stock/db";
 import { products } from "@G-stock/db/schema/catalog";
@@ -147,8 +148,9 @@ const resolveProduct = async (
     category: null,
     name: line.label,
     notes: null,
+    piecesPerUnit: line.piecesPerUnit ?? null,
     reference: null,
-    referencePriceRmb: line.pricingBasis === "weight" ? null : line.unitPriceRmb,
+    referencePriceRmb: unitPriceOfStockUnit({ ...line, unitPrice: line.unitPriceRmb }),
     suggestedSalePriceFcfa: salePriceFcfa ?? null,
     unit: line.unit,
   });
@@ -190,6 +192,7 @@ export const convertSimulationToOrder = async (executor: Executor, id: string) =
     freightCbm: data.freightCbm,
     freightRatePerCbmFcfa: data.freightRatePerCbmFcfa,
     items: data.lines.map((line, index) => ({
+      piecesPerUnit: line.piecesPerUnit ?? null,
       pricingBasis: line.pricingBasis ?? "unit",
       productId: productIds[index] ?? "",
       qty: line.qty,

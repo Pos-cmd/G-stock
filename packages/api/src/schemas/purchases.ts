@@ -27,6 +27,11 @@ const fcfaAmount = z
 const exchangeRate = z.number().positive("Le taux doit être supérieur à zéro");
 
 export const purchaseItemSchema = z.object({
+  /** Pièces par unité de stock : base d'un prix à la pièce. */
+  piecesPerUnit: z
+    .number()
+    .positive("Le nombre de pièces doit être supérieur à zéro")
+    .nullish(),
   pricingBasis: z.enum(PRICING_BASES).default("unit"),
   productId: idSchema,
   qty: z.number().positive("La quantité doit être supérieure à zéro"),
@@ -61,7 +66,11 @@ export const purchaseOrderFieldsSchema = z.object({
 
 interface WeightedOrder {
   allocationMethod: AllocationMethod;
-  items: readonly { pricingBasis?: PricingBasis; weightTons?: number | null }[];
+  items: readonly {
+    pricingBasis?: PricingBasis;
+    weightTons?: number | null;
+    piecesPerUnit?: number | null;
+  }[];
 }
 
 /** Un prix à la tonne, comme une répartition au poids, exige le poids de la ligne. */
@@ -70,6 +79,13 @@ export const checkWeights = (
   ctx: z.RefinementCtx
 ): void => {
   for (const [index, item] of order.items.entries()) {
+    if (item.pricingBasis === "piece" && !item.piecesPerUnit) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Indiquez le nombre de pièces par unité pour un prix à la pièce",
+        path: ["items", index, "piecesPerUnit"],
+      });
+    }
     if (item.weightTons) {
       continue;
     }

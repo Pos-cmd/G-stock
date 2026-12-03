@@ -14,6 +14,7 @@ export interface ComparisonLine {
   /** Nom du produit, tel qu'affiché. */
   label: string;
   pricingBasis: PricingBasis;
+  piecesPerUnit?: number | null;
   qty: number;
   trips: number;
   unitPrice: number;
@@ -66,6 +67,7 @@ interface MethodColumn {
 
 const columns = computed<MethodColumn[]>(() => {
   const items = lines.map((line) => ({
+    piecesPerUnit: line.piecesPerUnit ?? null,
     pricingBasis: line.pricingBasis,
     qty: line.qty || 0,
     trips: line.trips || 0,

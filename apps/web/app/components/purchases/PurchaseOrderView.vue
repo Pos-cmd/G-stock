@@ -17,6 +17,7 @@ import type { TableColumn } from "@nuxt/ui";
 import DataTable from "~/components/common/DataTable.vue";
 import PurchaseAllocationComparison from "~/components/purchases/PurchaseAllocationComparison.vue";
 import PurchaseCostSummary from "~/components/purchases/PurchaseCostSummary.vue";
+import LotLossModal from "~/components/stock/LotLossModal.vue";
 import type { PurchaseOrderDetail, PurchaseOrderItemRow } from "~/types/api";
 
 const { order } = defineProps<{ order: PurchaseOrderDetail }>();
@@ -47,6 +48,7 @@ const arrivalInfo = computed(() =>
 const comparisonLines = computed(() =>
   order.items.map((item) => ({
     label: item.productName,
+    piecesPerUnit: item.piecesPerUnit,
     pricingBasis: item.pricingBasis,
     // Une commande réceptionnée se juge sur ce qui est réellement entré en stock.
     qty: item.qtyReceived ?? item.qty,
@@ -55,6 +57,28 @@ const comparisonLines = computed(() =>
     weightTons: item.weightTons,
   })),
 );
+
+// Perte constatée après la réception, déclarée sur le lot de la ligne.
+const lossOpen = ref(false);
+const lossItem = ref<PurchaseOrderItemRow | null>(null);
+const lossLot = computed(() => {
+  const item = lossItem.value;
+  return item?.lotId
+    ? {
+        id: item.lotId,
+        lotCode: item.lotCode,
+        qtyRemaining: item.lotQtyRemaining ?? 0,
+        unitCostFcfa: item.lotUnitCostFcfa ?? 0,
+      }
+    : null;
+});
+const canDeclareLoss = (item: PurchaseOrderItemRow) =>
+  isReceived.value && Boolean(item.lotId) && (item.lotQtyRemaining ?? 0) > 0 && !item.productArchivedAt;
+const openLoss = (item: PurchaseOrderItemRow) => {
+  lossItem.value = item;
+  lossOpen.value = true;
+};
+const totalLossFcfa = computed(() => order.losses.reduce((sum, loss) => sum + loss.valueFcfa, 0));
 
 const rightAligned = { class: { td: "text-right", th: "text-right" } };
 const columns = computed<TableColumn<PurchaseOrderItemRow>[]>(() => [
@@ -156,6 +180,9 @@ const columns = computed<TableColumn<PurchaseOrderItemRow>[]>(() => [
         >
           sur {{ formatQty(row.original.qty) }} commandé(s)
         </p>
+        <p v-if="row.original.lossQty > 0" class="text-error text-xs tabular-nums">
+          − {{ formatQty(row.original.lossQty) }} perdu(s) après réception
+        </p>
       </template>
       <template #weightTons-cell="{ row }">
         <span class="tabular-nums">{{
@@ -169,6 +196,12 @@ const columns = computed<TableColumn<PurchaseOrderItemRow>[]>(() => [
         <span class="text-dimmed ms-1 text-xs">
           {{ PRICING_BASIS_LABELS[row.original.pricingBasis] }}</span
         >
+        <p
+          v-if="row.original.pricingBasis === 'piece' && row.original.piecesPerUnit"
+          class="text-dimmed text-xs tabular-nums"
+        >
+          × {{ formatQty(row.original.piecesPerUnit) }} pièces / {{ row.original.productUnit }}
+        </p>
       </template>
       <template #trips-cell="{ row }">
         <span class="tabular-nums">{{ formatQty(row.original.trips) }}</span>
@@ -197,8 +230,75 @@ const columns = computed<TableColumn<PurchaseOrderItemRow>[]>(() => [
           row.original.lotCode
         }}</span>
         <span v-else class="text-dimmed">—</span>
+        <UButton
+          v-if="canDeclareLoss(row.original)"
+          class="mt-1"
+          size="xs"
+          color="error"
+          variant="ghost"
+          :icon="icons.stockMissing"
+          label="Déclarer une perte"
+          @click="openLoss(row.original)"
+        />
       </template>
     </DataTable>
+
+    <UPageCard
+      v-if="order.losses.length > 0"
+      variant="subtle"
+      title="Pertes après réception"
+      :ui="{ container: 'lg:grid-cols-[minmax(0,1fr)]', wrapper: 'min-w-0' }"
+    >
+      <template #description>
+        Casse, avarie ou manquant constatés une fois la marchandise en stock. Reportée sur le coût,
+        une perte renchérit les unités restantes du lot ; sinon elle sort du stock à son coût.
+      </template>
+      <div class="border-default overflow-x-auto rounded-lg border">
+        <table class="w-full min-w-160 text-sm">
+          <thead
+            class="bg-muted text-muted text-left font-mono text-[11px] tracking-[0.06em] uppercase"
+          >
+            <tr>
+              <th class="px-3 py-2 font-medium">Date</th>
+              <th class="px-3 py-2 font-medium">Produit</th>
+              <th class="px-3 py-2 text-right font-medium">Quantité</th>
+              <th class="px-3 py-2 text-right font-medium">Valeur</th>
+              <th class="px-3 py-2 font-medium">Motif</th>
+            </tr>
+          </thead>
+          <tbody class="divide-default divide-y">
+            <tr v-for="loss in order.losses" :key="loss.id" class="align-top">
+              <td class="px-3 py-2 whitespace-nowrap">{{ formatDate(loss.occurredAt) }}</td>
+              <td class="text-highlighted px-3 py-2 font-medium">{{ loss.productName }}</td>
+              <td class="px-3 py-2 text-right tabular-nums">{{ formatQty(loss.qty) }}</td>
+              <td class="text-error px-3 py-2 text-right tabular-nums">
+                {{ formatFcfa(loss.valueFcfa) }}
+              </td>
+              <td class="px-3 py-2">
+                {{ loss.reason }}
+                <p class="text-dimmed text-xs">par {{ loss.authorName ?? "—" }}</p>
+              </td>
+            </tr>
+          </tbody>
+          <tfoot class="border-default border-t">
+            <tr>
+              <td colspan="3" class="text-muted px-3 py-2">Total</td>
+              <td class="text-error px-3 py-2 text-right font-semibold tabular-nums">
+                {{ formatFcfa(totalLossFcfa) }}
+              </td>
+              <td />
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </UPageCard>
+
+    <LotLossModal
+      v-model:open="lossOpen"
+      :lot="lossLot"
+      :unit="lossItem?.productUnit ?? ''"
+      :product-name="lossItem?.productName"
+    />
 
     <UCollapsible>
       <template #default="{ open }">

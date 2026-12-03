@@ -12,8 +12,12 @@ import { useSettingsStore } from "~/stores/settings";
 import type { ProductDetail, ProductRow } from "~/types/api";
 import ResponsiveModal from "~/components/common/ResponsiveModal.vue";
 
-const { product = null } = defineProps<{ product?: ProductRow | ProductDetail | null }>();
-const emit = defineEmits<{ saved: [id: string] }>();
+const { product = null, initial = null } = defineProps<{
+  product?: ProductRow | ProductDetail | null;
+  /** Création rapide : valeurs déjà connues (nom tapé, unité, prix de la ligne). */
+  initial?: Partial<Pick<ProductInput, "name" | "unit" | "referencePriceRmb" | "suggestedSalePriceFcfa" | "piecesPerUnit">> | null;
+}>();
+const emit = defineEmits<{ saved: [id: string, name: string] }>();
 const open = defineModel<boolean>("open", { required: true });
 
 const { $orpc } = useNuxtApp();
@@ -64,7 +68,7 @@ watch(open, async (isOpen) => {
           suggestedSalePriceFcfa: product.suggestedSalePriceFcfa,
           unit: product.unit,
         }
-      : emptyState(),
+      : { ...emptyState(), ...initial },
   );
 });
 
@@ -88,7 +92,7 @@ const onSubmit = async (event: FormSubmitEvent<z.output<typeof productInputSchem
     await invalidateStock();
     notify.success(product ? "Produit mis à jour" : "Produit créé", saved.name);
     open.value = false;
-    emit("saved", saved.id);
+    emit("saved", saved.id, saved.name);
   } catch (error) {
     notify.error("Enregistrement impossible", error);
   }

@@ -3,6 +3,9 @@ import { describe, expect, it } from "vite-plus/test";
 import { DEFAULT_EXCHANGE_RATES } from "./currency";
 import {
   allocateAmount,
+  lineGoodsAmount,
+  lineLoss,
+  unitPriceOfStockUnit,
   computeLandedCosts,
   computeLandedCostsFromFees,
   feeToFcfa,
@@ -255,5 +258,43 @@ describe("feeToFcfa", () => {
     expect(feeToFcfa(1000, "usd", DEFAULT_EXCHANGE_RATES)).toBe(598_000);
     expect(feeToFcfa(720, "rmb", DEFAULT_EXCHANGE_RATES)).toBe(59_800);
     expect(feeToFcfa(1500.4, "fcfa", DEFAULT_EXCHANGE_RATES)).toBe(1500);
+  });
+});
+
+describe("lineLoss", () => {
+  it("chiffre la quantité perdue au prix de revient avant perte", () => {
+    // 100 commandés, 96 reçus, la ligne coûte 1 000 000 : 4 unités à 10 000.
+    expect(lineLoss(100, 96, 1_000_000)).toEqual({ lossFcfa: 40_000, lostQty: 4 });
+  });
+
+  it("ne voit aucune perte tant que la réception n'est pas saisie", () => {
+    expect(lineLoss(100, null, 1_000_000)).toEqual({ lossFcfa: 0, lostQty: 0 });
+  });
+
+  it("ne compte pas un surplus comme une perte", () => {
+    expect(lineLoss(100, 105, 1_000_000)).toEqual({ lossFcfa: 0, lostQty: 0 });
+  });
+});
+
+describe("prix à la pièce", () => {
+  it("multiplie le prix d'une pièce par les pièces par carton et par les cartons", () => {
+    // 20 cartons de 12 pièces à 3 RMB la pièce.
+    expect(
+      lineGoodsAmount({
+        piecesPerUnit: 12,
+        pricingBasis: "piece",
+        qty: 20,
+        trips: 1,
+        unitPrice: 3,
+      }),
+    ).toBe(720);
+  });
+
+  it("donne le prix d'un carton", () => {
+    expect(unitPriceOfStockUnit({ piecesPerUnit: 12, pricingBasis: "piece", unitPrice: 3 })).toBe(
+      36,
+    );
+    expect(unitPriceOfStockUnit({ pricingBasis: "unit", unitPrice: 36 })).toBe(36);
+    expect(unitPriceOfStockUnit({ pricingBasis: "weight", unitPrice: 4450 })).toBeNull();
   });
 });

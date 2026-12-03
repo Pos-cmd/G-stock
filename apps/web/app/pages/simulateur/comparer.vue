@@ -11,6 +11,7 @@ import {
   formatRmb,
   formatUsd,
 } from "@G-stock/core/format";
+import { PRICING_BASIS_SUFFIXES } from "@G-stock/core/labels";
 import { keepPreviousData, useQuery } from "@tanstack/vue-query";
 
 import CompareCell from "~/components/comparison/CompareCell.vue";
@@ -259,7 +260,7 @@ const productRows = computed(() =>
 const formatProductValue = (cell: ProductCell) => (value: number) => {
   if (productMetric.value === "supplier") {
     const price = formatCurrency(value, cell?.currency ?? "rmb");
-    return `${price}${cell?.pricingBasis === "weight" ? " / T" : ""}`;
+    return `${price}${PRICING_BASIS_SUFFIXES[cell?.pricingBasis ?? "unit"]}`;
   }
   return formatFcfa(value);
 };

@@ -85,8 +85,16 @@ export const SUGGESTED_FEE_LABELS = [
 ];
 
 export const PRICING_BASIS_LABELS: Record<PricingBasis, string> = {
+  piece: "/ pièce",
   unit: "/ unité",
   weight: "/ tonne",
+};
+
+/** Suffixe court d'un prix fournisseur selon sa base, pour les tableaux et les PDF. */
+export const PRICING_BASIS_SUFFIXES: Record<PricingBasis, string> = {
+  piece: " / pièce",
+  unit: "",
+  weight: " / T",
 };
 
 export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {

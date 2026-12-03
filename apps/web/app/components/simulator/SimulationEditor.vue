@@ -16,12 +16,13 @@ import {
   SUGGESTED_FEE_LABELS,
   SUGGESTED_UNITS,
 } from "@G-stock/core/labels";
-import { computeFeesFcfa } from "@G-stock/core/purchasing";
-import { computeSimulation } from "@G-stock/core/simulation";
+import { computeFeesFcfa, unitPriceOfStockUnit } from "@G-stock/core/purchasing";
+import { MAX_LOSS_PERCENT, computeSimulation } from "@G-stock/core/simulation";
 import type { FormSubmitEvent } from "@nuxt/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { z } from "zod";
 
+import ProductFormModal from "~/components/products/ProductFormModal.vue";
 import PurchaseCostSummary from "~/components/purchases/PurchaseCostSummary.vue";
 import { useSettingsStore } from "~/stores/settings";
 import type { SimulationDetail } from "~/types/api";
@@ -58,6 +59,10 @@ interface LineState {
   pricingBasis: PricingBasis;
   weightTons: number | null;
   trips: number;
+  /** Perte prévue en % de la quantité achetée. */
+  lossPercent: number | null;
+  /** Pièces par unité (ex. par carton), pour un prix à la pièce. */
+  piecesPerUnit: number | null;
   pricing: { mode: SalePricingMode; value: number };
 }
 
@@ -88,6 +93,8 @@ const withKey = <T extends object>(value: T): T & { key: string } => {
 const newLine = (): LineState =>
   withKey({
     label: "",
+    lossPercent: null,
+    piecesPerUnit: null,
     pricing: { mode: "markup" as const, value: DEFAULT_MARKUP_PERCENT },
     pricingBasis: "unit" as const,
     productId: null,
@@ -128,6 +135,8 @@ const stateFrom = (source: SimulationDetail): SimulationState => ({
     lines: source.data.lines.map((line) =>
       withKey({
         ...line,
+        lossPercent: line.lossPercent ?? null,
+        piecesPerUnit: line.piecesPerUnit ?? null,
         pricing: { ...line.pricing },
         pricingBasis: line.pricingBasis ?? "unit",
         productId: line.productId ?? null,
@@ -192,9 +201,59 @@ const onLabelChange = (line: LineState) => {
     return;
   }
   line.unit = product.unit;
+  if (product.piecesPerUnit) {
+    line.piecesPerUnit = product.piecesPerUnit;
+  }
   if (!line.unitPriceRmb && product.referencePriceRmb) {
     line.unitPriceRmb = product.referencePriceRmb;
   }
+};
+
+/** Prix à la pièce : le nombre de pièces vient du produit du catalogue, modifiable ici. */
+const onBasisChange = (line: LineState) => {
+  if (line.pricingBasis !== "piece" || line.piecesPerUnit || !line.productId) {
+    return;
+  }
+  const product = (products.data.value ?? []).find((item) => item.id === line.productId);
+  line.piecesPerUnit = product?.piecesPerUnit ?? null;
+};
+
+// Création rapide : un produit absent du catalogue se crée sans quitter la simulation.
+const productModalOpen = ref(false);
+const productInitial = ref<{
+  name?: string;
+  unit?: string;
+  referencePriceRmb?: number | null;
+  piecesPerUnit?: number | null;
+} | null>(null);
+const creatingLineKey = ref<string | null>(null);
+const createProductFor = (line?: LineState) => {
+  creatingLineKey.value = line?.key ?? null;
+  productInitial.value = line
+    ? {
+        name: line.label.trim(),
+        piecesPerUnit: line.piecesPerUnit || null,
+        referencePriceRmb:
+          line.unitPriceRmb > 0
+            ? unitPriceOfStockUnit({ ...line, unitPrice: line.unitPriceRmb })
+            : null,
+        unit: line.unit.trim() || "unité",
+      }
+    : null;
+  productModalOpen.value = true;
+};
+const onProductCreated = async (_id: string, name: string) => {
+  await products.refetch();
+  const target =
+    state.data.lines.find((line) => line.key === creatingLineKey.value) ??
+    state.data.lines.find((line) => !line.label.trim());
+  creatingLineKey.value = null;
+  const line = target ?? newLine();
+  if (!target) {
+    state.data.lines.push(line);
+  }
+  line.label = name;
+  onLabelChange(line);
 };
 
 const options = <T extends string>(labels: Record<T, string>) =>
@@ -213,6 +272,7 @@ const showWeight = computed(
     state.data.fees.some((fee) => fee.allocationMethod === "weight") ||
     state.data.lines.some((line) => line.pricingBasis === "weight" || line.weightTons),
 );
+const showLoss = computed(() => state.data.lines.some((line) => (line.lossPercent ?? 0) > 0));
 const showTrips = computed(
   () =>
     state.data.freightAllocation === "proportional" ||
@@ -228,6 +288,8 @@ const result = computed(() =>
     freightRatePerCbmFcfa: state.data.freightRatePerCbmFcfa || 0,
     lines: state.data.lines.map((line) => ({
       ...line,
+      lossPercent: line.lossPercent || 0,
+      piecesPerUnit: line.piecesPerUnit || null,
       pricing: { mode: line.pricing.mode, value: line.pricing.value || 0 },
       qty: line.qty || 0,
       trips: line.trips || 0,
@@ -336,8 +398,9 @@ defineExpose({
       :ui="{ container: 'lg:grid-cols-[minmax(0,1fr)]', wrapper: 'min-w-0' }"
     >
       <template #description>
-        Un libellé identique à un produit du catalogue s'y rattache ; sinon le produit sera créé si
-        la simulation devient une commande.
+        Un libellé identique à un produit du catalogue s'y rattache. Un produit absent se crée d'un
+        clic (« Créer ce produit »), sinon il le sera si la simulation devient une commande. La
+        perte prévue (casse, manquants) reporte le coût sur ce qui reste à vendre.
       </template>
       <UFormField name="data.lines">
         <div class="border-default overflow-x-auto rounded-lg border">
@@ -352,6 +415,7 @@ defineExpose({
                 <th v-if="showWeight" class="w-28 px-3 py-2 font-medium">Poids (T)</th>
                 <th class="w-52 px-3 py-2 font-medium">Prix (RMB)</th>
                 <th v-if="showTrips" class="w-24 px-3 py-2 font-medium">Voyages</th>
+                <th class="w-24 px-3 py-2 font-medium">Perte</th>
                 <th class="px-3 py-2 text-right font-medium">Coût unitaire</th>
                 <th class="w-10" />
               </tr>
@@ -372,6 +436,15 @@ defineExpose({
                   <p v-if="line.productId" class="text-success mt-1 text-xs">
                     Produit du catalogue
                   </p>
+                  <UButton
+                    v-else-if="line.label.trim()"
+                    class="mt-1 px-0"
+                    size="xs"
+                    variant="link"
+                    :icon="icons.productAdd"
+                    label="Créer ce produit"
+                    @click="createProductFor(line)"
+                  />
                 </td>
                 <td class="px-3 py-2">
                   <UFormField :name="`data.lines.${index}.unit`">
@@ -425,8 +498,33 @@ defineExpose({
                         :items="basisItems"
                         :aria-label="`Base du prix, ligne ${index + 1}`"
                         class="w-24 shrink-0"
+                        @update:model-value="onBasisChange(line)"
                       />
                     </div>
+                  </UFormField>
+                  <UFormField
+                    v-if="line.pricingBasis === 'piece'"
+                    :name="`data.lines.${index}.piecesPerUnit`"
+                    class="mt-1"
+                  >
+                    <div class="flex items-center gap-1">
+                      <UInputNumber
+                        v-model="line.piecesPerUnit"
+                        :min="0"
+                        :format-options="QUANTITY_FORMAT"
+                        :increment="false"
+                        :decrement="false"
+                        placeholder="Pièces"
+                        :aria-label="`Pièces par ${line.unit || 'unité'}, ligne ${index + 1}`"
+                        size="sm"
+                        class="w-20 shrink-0"
+                      />
+                      <span class="text-muted text-xs">pièces / {{ line.unit || "unité" }}</span>
+                    </div>
+                    <p v-if="line.piecesPerUnit" class="text-dimmed mt-1 text-xs tabular-nums">
+                      = {{ formatRmb((line.unitPriceRmb || 0) * line.piecesPerUnit) }} /
+                      {{ line.unit || "unité" }}
+                    </p>
                   </UFormField>
                 </td>
                 <td v-if="showTrips" class="px-3 py-2">
@@ -441,12 +539,30 @@ defineExpose({
                     />
                   </UFormField>
                 </td>
+                <td class="px-3 py-2">
+                  <UFormField :name="`data.lines.${index}.lossPercent`">
+                    <UInputNumber
+                      v-model="line.lossPercent"
+                      :min="0"
+                      :max="MAX_LOSS_PERCENT"
+                      :format-options="PERCENT_FORMAT"
+                      :increment="false"
+                      :decrement="false"
+                      placeholder="0 %"
+                      :aria-label="`Perte prévue, ligne ${index + 1}`"
+                      class="w-full"
+                    />
+                  </UFormField>
+                </td>
                 <td class="px-3 py-3 text-right tabular-nums">
                   <span class="text-highlighted font-semibold">
                     {{ formatFcfa(result.lines[index]?.unitCostFcfa ?? 0) }}
                   </span>
                   <p class="text-dimmed text-xs">
                     {{ formatRmb(result.lines[index]?.goodsAmount ?? 0) }}
+                  </p>
+                  <p v-if="(result.lines[index]?.lossFcfa ?? 0) > 0" class="text-error text-xs">
+                    dont perte {{ formatFcfa(result.lines[index]?.lossFcfa ?? 0) }}
                   </p>
                 </td>
                 <td class="px-1 py-2">
@@ -466,12 +582,19 @@ defineExpose({
           </table>
         </div>
       </UFormField>
-      <div>
+      <div class="flex flex-wrap items-center gap-2">
         <UButton
           variant="soft"
           :icon="icons.plus"
           label="Ajouter une ligne"
           @click="state.data.lines.push(newLine())"
+        />
+        <UButton
+          color="neutral"
+          variant="ghost"
+          :icon="icons.productAdd"
+          label="Créer un produit"
+          @click="createProductFor()"
         />
       </div>
     </UPageCard>
@@ -637,6 +760,12 @@ defineExpose({
                 <p class="text-dimmed text-xs font-normal">
                   {{ formatQty(line.qty || 0, line.unit) }}
                 </p>
+                <p
+                  v-if="(result.lines[index]?.lostQty ?? 0) > 0"
+                  class="text-error text-xs font-normal"
+                >
+                  {{ formatQty(result.lines[index]?.sellableQty ?? 0) }} à vendre après perte
+                </p>
               </td>
               <td class="text-muted px-3 py-3 text-right tabular-nums">
                 {{ formatFcfa(result.lines[index]?.unitCostFcfa ?? 0) }}
@@ -693,6 +822,9 @@ defineExpose({
           <p class="text-highlighted text-lg font-semibold tabular-nums">
             {{ formatFcfa(result.totalCostFcfa) }}
           </p>
+          <p v-if="showLoss" class="text-error text-xs tabular-nums">
+            dont {{ formatFcfa(result.lossFcfa) }} de pertes prévues
+          </p>
         </div>
         <div class="bg-elevated/50 rounded-lg px-4 py-3">
           <p class="text-muted text-xs">Chiffre d'affaires prévu</p>
@@ -719,5 +851,11 @@ defineExpose({
         </div>
       </div>
     </UPageCard>
+
+    <ProductFormModal
+      v-model:open="productModalOpen"
+      :initial="productInitial"
+      @saved="onProductCreated"
+    />
   </UForm>
 </template>

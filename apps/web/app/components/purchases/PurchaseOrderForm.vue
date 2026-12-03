@@ -72,11 +72,14 @@ interface LineState {
   unitPrice: number;
   pricingBasis: PricingBasis;
   weightTons: number | null;
+  /** Pièces par unité de stock, pour un prix à la pièce. */
+  piecesPerUnit: number | null;
 }
 
 const newLine = (line: Partial<Omit<LineState, "key">> = {}): LineState => {
   return {
     key: uuidv7(),
+    piecesPerUnit: null,
     pricingBasis: "unit",
     productId: undefined,
     qty: 1,
@@ -125,6 +128,7 @@ const stateFromOrder = (source: PurchaseOrderDetail): FormState => ({
   freightRatePerCbmFcfa: source.freightRatePerCbmFcfa,
   items: source.items.map((item) =>
     newLine({
+      piecesPerUnit: item.piecesPerUnit,
       pricingBasis: item.pricingBasis,
       productId: item.productId,
       qty: item.qty,
@@ -272,7 +276,20 @@ const onProductChange = (line: LineState) => {
   if (reference && !line.unitPrice) {
     line.unitPrice = reference;
   }
+  const pieces = line.productId ? productsById.value.get(line.productId)?.piecesPerUnit : null;
+  if (pieces) {
+    line.piecesPerUnit = pieces;
+  }
 };
+
+/** Prix à la pièce : le nombre de pièces par unité vient du produit, modifiable sur la ligne. */
+const onBasisChange = (line: LineState) => {
+  if (line.pricingBasis === "piece" && !line.piecesPerUnit && line.productId) {
+    line.piecesPerUnit = productsById.value.get(line.productId)?.piecesPerUnit ?? null;
+  }
+};
+const unitOf = (line: LineState) =>
+  (line.productId ? productsById.value.get(line.productId)?.unit : undefined) ?? "unité";
 
 /** Produit géré en tonnes ou en kg : la quantité de stock découle du poids. */
 const onWeightChange = (line: LineState) => {
@@ -291,6 +308,7 @@ const activePayments = computed(() =>
 // Calcul en direct, avec la même fonction que le serveur.
 const costItems = computed(() =>
   state.items.map((line) => ({
+    piecesPerUnit: line.piecesPerUnit || null,
     pricingBasis: line.pricingBasis,
     qty: line.qty || 0,
     trips: line.trips || 0,
@@ -332,6 +350,7 @@ const comparisonLines = computed(() =>
     label: line.productId
       ? (productsById.value.get(line.productId)?.name ?? "Produit")
       : "Produit non choisi",
+    piecesPerUnit: line.piecesPerUnit || null,
     pricingBasis: line.pricingBasis,
     qty: line.qty || 0,
     trips: line.trips || 0,
@@ -360,9 +379,26 @@ const ratesDiffer = computed(
 // Création rapide depuis le formulaire
 const productModalOpen = ref(false);
 const supplierModalOpen = ref(false);
+/** Création depuis la recherche d'une ligne : le nom tapé pré-remplit le produit. */
+const productInitial = ref<{ name: string } | null>(null);
+const creatingLineKey = ref<string | null>(null);
+/** Liste de produits ouverte, par ligne : elle se ferme avant d'ouvrir la création. */
+const openMenuKey = ref<string | null>(null);
+const MENU_CLOSE_DELAY_MS = 200;
+const createProduct = (line?: LineState, name = "") => {
+  creatingLineKey.value = line?.key ?? null;
+  productInitial.value = name.trim() ? { name: name.trim() } : null;
+  // Ouvertes en même temps, la liste et la fenêtre se renverraient le focus sans fin.
+  openMenuKey.value = null;
+  setTimeout(() => {
+    productModalOpen.value = true;
+  }, MENU_CLOSE_DELAY_MS);
+};
 const onProductCreated = async (id: string) => {
   await products.refetch();
-  const emptyLine = state.items.find((line) => line.productId === undefined);
+  const targetLine = state.items.find((line) => line.key === creatingLineKey.value);
+  creatingLineKey.value = null;
+  const emptyLine = targetLine ?? state.items.find((line) => line.productId === undefined);
   if (emptyLine) {
     emptyLine.productId = id;
     onProductChange(emptyLine);
@@ -497,7 +533,7 @@ defineExpose({
       :ui="{ container: 'lg:grid-cols-[minmax(0,1fr)]', wrapper: 'min-w-0' }"
     >
       <template #description>
-        Prix fournisseur en {{ currencyLabel }}, à l'unité ou à la tonne, converti en FCFA aux taux
+        Prix fournisseur en {{ currencyLabel }}, à l'unité, à la tonne ou à la pièce (× pièces par carton), converti en FCFA aux taux
         de la commande. La quantité est celle qui entre en stock (cartons, rouleaux…) ; le coût de
         revient unitaire inclut la part des frais d'approche.
       </template>
@@ -534,9 +570,13 @@ defineExpose({
                       :items="productItems"
                       value-key="value"
                       placeholder="Choisir un produit"
-                      :search-input="{ placeholder: 'Rechercher…' }"
+                      :search-input="{ placeholder: 'Rechercher ou créer…' }"
+                      create-item
+                      :open="openMenuKey === line.key"
                       class="w-full min-w-48"
+                      @update:open="openMenuKey = $event ? line.key : null"
                       @update:model-value="onProductChange(line)"
+                      @create="createProduct(line, $event)"
                     />
                   </UFormField>
                 </td>
@@ -584,8 +624,33 @@ defineExpose({
                         :items="pricingBasisItems"
                         :aria-label="`Base du prix, ligne ${index + 1}`"
                         class="w-24 shrink-0"
+                        @update:model-value="onBasisChange(line)"
                       />
                     </div>
+                  </UFormField>
+                  <UFormField
+                    v-if="line.pricingBasis === 'piece'"
+                    :name="`items.${index}.piecesPerUnit`"
+                    class="mt-1"
+                  >
+                    <div class="flex items-center gap-1">
+                      <UInputNumber
+                        v-model="line.piecesPerUnit"
+                        :min="0"
+                        :format-options="QUANTITY_FORMAT"
+                        :increment="false"
+                        :decrement="false"
+                        placeholder="Pièces"
+                        :aria-label="`Pièces par ${unitOf(line)}, ligne ${index + 1}`"
+                        size="sm"
+                        class="w-20 shrink-0"
+                      />
+                      <span class="text-muted text-xs">pièces / {{ unitOf(line) }}</span>
+                    </div>
+                    <p v-if="line.piecesPerUnit" class="text-dimmed mt-1 text-xs tabular-nums">
+                      = {{ formatCurrency((line.unitPrice || 0) * line.piecesPerUnit, state.currency) }}
+                      / {{ unitOf(line) }}
+                    </p>
                   </UFormField>
                 </td>
                 <td v-if="state.allocationMethod === 'proportional'" class="px-3 py-2">
@@ -639,7 +704,7 @@ defineExpose({
           variant="ghost"
           :icon="icons.productAdd"
           label="Créer un produit"
-          @click="productModalOpen = true"
+          @click="createProduct()"
         />
         <span class="text-muted ms-auto text-xs">
           {{ state.items.length }} ligne{{ state.items.length > 1 ? "s" : "" }}
@@ -744,7 +809,11 @@ defineExpose({
       />
     </UFormField>
 
-    <ProductFormModal v-model:open="productModalOpen" @saved="onProductCreated" />
+    <ProductFormModal
+      v-model:open="productModalOpen"
+      :initial="productInitial"
+      @saved="onProductCreated"
+    />
     <SupplierFormModal v-model:open="supplierModalOpen" @saved="onSupplierCreated" />
   </UForm>
 </template>

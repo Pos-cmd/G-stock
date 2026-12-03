@@ -10,6 +10,7 @@ import {
   ALLOCATION_METHOD_LABELS,
   PAYMENT_METHOD_LABELS,
   PAYMENT_TYPE_LABELS,
+  PRICING_BASIS_SUFFIXES,
   PURCHASE_CURRENCY_LABELS,
   PURCHASE_ORDER_STATUS_LABELS,
 } from "@G-stock/core/labels";
@@ -55,6 +56,7 @@ export const simulationDocument = (
 ): TDocumentDefinitions => {
   const { data, result } = simulation;
   const showWeight = data.lines.some((line) => line.weightTons);
+  const showLoss = data.lines.some((line) => (line.lossPercent ?? 0) > 0);
   const { freightFcfa } = computeFeesFcfa({
     freightCbm: data.freightCbm,
     freightRatePerCbmFcfa: data.freightRatePerCbmFcfa,
@@ -84,17 +86,22 @@ export const simulationDocument = (
         { align: "right", header: "Prix fournisseur" },
         { align: "right", header: "Marchandise" },
         { align: "right", header: "Part des frais" },
+        ...(showLoss ? [{ align: "right" as const, header: "Perte prévue" }] : []),
         { align: "right", header: "Revient unitaire" },
       ],
       data.lines.map((line, index) => {
         const computed = result.lines[index];
+        const lostQty = computed?.lostQty ?? 0;
         return [
           line.label,
           qty(line.qty, line.unit),
           ...(showWeight ? [line.weightTons ? qty(line.weightTons, "T") : "—"] : []),
-          `${rmb(line.unitPriceRmb)}${line.pricingBasis === "weight" ? " / T" : ""}`,
+          `${rmb(line.unitPriceRmb)}${PRICING_BASIS_SUFFIXES[line.pricingBasis ?? "unit"]}`,
           money(computed?.goodsFcfa ?? 0),
           money(computed?.transportShareFcfa ?? 0),
+          ...(showLoss
+            ? [lostQty > 0 ? `${line.lossPercent} % · ${qty(lostQty, line.unit)}` : "—"]
+            : []),
           { bold: true, text: money(computed?.unitCostFcfa ?? 0) },
         ];
       }),
@@ -105,6 +112,7 @@ export const simulationDocument = (
         rmb(result.goodsRmb),
         money(result.goodsFcfa),
         money(result.feesFcfa),
+        ...(showLoss ? [money(result.lossFcfa)] : []),
         money(result.totalCostFcfa),
       ],
     ),
@@ -164,6 +172,7 @@ export const simulationDocument = (
       { label: "Marchandise", value: money(result.goodsFcfa) },
       { label: "Frais d'approche", value: money(result.feesFcfa) },
       { label: "Prix de revient total", value: money(result.totalCostFcfa) },
+      ...(showLoss ? [{ label: "Dont pertes prévues", value: money(result.lossFcfa) }] : []),
       { label: "Chiffre d'affaires prévu", value: money(result.revenueFcfa) },
       { label: "Marge sur le revient", value: rate(result.markupRate) },
       { label: "Marge sur le CA", value: rate(result.marginRate) },
@@ -389,7 +398,7 @@ export const purchaseOrderDocument = (
           ? `${qty(item.qtyReceived)} / ${qty(item.qty, item.productUnit)}`
           : qty(item.qty, item.productUnit),
         ...(showWeight ? [item.weightTons ? qty(item.weightTons, "T") : "—"] : []),
-        `${pdfText(formatCurrency(item.unitPrice, order.currency))}${item.pricingBasis === "weight" ? " / T" : ""}`,
+        `${pdfText(formatCurrency(item.unitPrice, order.currency))}${PRICING_BASIS_SUFFIXES[item.pricingBasis]}`,
         money(item.goodsFcfa),
         money(item.transportShareFcfa),
         { bold: true, text: money(item.unitCostFcfa) },

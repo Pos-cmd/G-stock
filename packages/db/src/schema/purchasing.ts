@@ -87,6 +87,8 @@ export const purchaseOrderItems = sqliteTable(
       .default("unit"),
     // Base du prix à la tonne et de la répartition des frais au poids.
     weightTons: real("weight_tons"),
+    // Pièces par unité de stock, figées à la commande : base d'un prix à la pièce.
+    piecesPerUnit: real("pieces_per_unit"),
     // Quantité réellement reçue (manquants, casse) ; null tant que la réception n'est pas saisie.
     qtyReceived: real("qty_received"),
     // Base de la répartition proportionnelle des frais de transport.

@@ -26,7 +26,13 @@ import {
   updatePurchaseOrder,
 } from "./purchases";
 import { createSale, getSale } from "./sales";
-import { listLots, listMovements, consumeFifo, createLot } from "./stock";
+import {
+  listLots,
+  listMovements,
+  consumeFifo,
+  createLot,
+  declareLotLoss,
+} from "./stock";
 import {
   createSupplier,
   getSupplier,
@@ -958,5 +964,179 @@ describe("getSupplier", () => {
       detail.monthly.find((month) => month.month === "2026-03")?.orderCount
     ).toBe(1);
     expect(detail.orders.map((row) => row.id)).toEqual([order.id]);
+  });
+});
+
+describe("pertes après réception", () => {
+  /** Commande reçue (Wax : 100 à 8 980 FCFA), 20 Wax déjà vendus : 80 restent dans le lot. */
+  const receivedWithSales = async () => {
+    const { input, wax } = await orderInput();
+    const order = await create(input);
+    await receive(order.id);
+    await db.transaction((tx) =>
+      consumeFifo(tx, {
+        occurredAt: APRIL_15,
+        productId: wax.id,
+        qty: 20,
+        reason: "Vente",
+        referenceType: "manual",
+      })
+    );
+    const [lot] = await listLots(db, wax.id, true);
+    if (!lot) {
+      throw new Error("Lot de la commande introuvable");
+    }
+    return { lot, order, wax };
+  };
+
+  const lotRow = async (id: string) => {
+    const [row] = await db.select().from(stockLots).where(eq(stockLots.id, id));
+    return row;
+  };
+
+  it("reporte la perte sur le coût des unités restantes", async () => {
+    const { lot, order } = await receivedWithSales();
+    expect(lot.unitCostFcfa).toBe(8980);
+
+    const result = await db.transaction((tx) =>
+      declareLotLoss(tx, {
+        chargeToCost: true,
+        lotId: lot.id,
+        occurredAt: APRIL_15,
+        qty: 10,
+        reason: "Rouleaux mouillés",
+      })
+    );
+
+    // 80 × 8 980 = 718 400 FCFA, désormais portés par 70 rouleaux.
+    expect(result.unitCostFcfa).toBe(Math.round((8980 * 80) / 70));
+    expect(result.lossFcfa).toBe(89_800);
+    const after = await lotRow(lot.id);
+    expect(after?.qtyRemaining).toBe(70);
+    expect(after?.unitCostFcfa).toBe(result.unitCostFcfa);
+
+    const [movement] = await db
+      .select()
+      .from(stockMovements)
+      .where(eq(stockMovements.referenceType, "loss"));
+    expect(movement?.qty).toBe(-10);
+    expect(movement?.type).toBe("adjustment");
+    // Le mouvement vaut ce qui a été perdu, au coût d'avant la perte.
+    expect(movement?.unitCostFcfa).toBe(8980);
+    expect(movement?.reason).toContain("Rouleaux mouillés");
+
+    const detail = await getPurchaseOrder(db, order.id);
+    expect(detail.items[0]?.lossQty).toBe(10);
+    expect(detail.items[0]?.lossFcfa).toBe(89_800);
+    expect(detail.items[1]?.lossQty).toBe(0);
+    expect(detail.losses).toHaveLength(1);
+    expect(detail.losses[0]?.productName).toBe("Wax");
+  });
+
+  it("sort une perte sèche du stock sans toucher au coût", async () => {
+    const { lot } = await receivedWithSales();
+    const result = await db.transaction((tx) =>
+      declareLotLoss(tx, {
+        chargeToCost: false,
+        lotId: lot.id,
+        qty: 5,
+        reason: "Vol constaté à l'inventaire",
+      })
+    );
+    expect(result.chargedToCost).toBe(false);
+    const after = await lotRow(lot.id);
+    expect(after?.qtyRemaining).toBe(75);
+    expect(after?.unitCostFcfa).toBe(8980);
+  });
+
+  it("refuse une perte plus grande que le reste du lot", async () => {
+    const { lot } = await receivedWithSales();
+    await expect(
+      db.transaction((tx) =>
+        declareLotLoss(tx, {
+          chargeToCost: true,
+          lotId: lot.id,
+          qty: 81,
+          reason: "Erreur",
+        })
+      )
+    ).rejects.toThrow("Il ne reste que");
+  });
+
+  it("garde le surcoût d'une perte quand la réception est corrigée", async () => {
+    const { lot, order } = await receivedWithSales();
+    await db.transaction((tx) =>
+      declareLotLoss(tx, {
+        chargeToCost: true,
+        lotId: lot.id,
+        qty: 10,
+        reason: "Casse",
+      })
+    );
+    const charged = await lotRow(lot.id);
+    const factor = (charged?.unitCostFcfa ?? 0) / 8980;
+
+    const reception = await receptionInput(order.id, {
+      fees: [
+        {
+          allocationMethod: "proportional",
+          amount: 200_000,
+          currency: "fcfa",
+          label: "Douane",
+        },
+      ],
+    });
+    await db.transaction((tx) =>
+      correctPurchaseOrder(tx, {
+        ...reception,
+        reason: "douane sous-estimee",
+        receivedAt: APRIL_15,
+      })
+    );
+
+    const detail = await getPurchaseOrder(db, order.id);
+    const newLineCost = detail.items[0]?.unitCostFcfa ?? 0;
+    expect(newLineCost).toBeLessThan(8980);
+    const after = await lotRow(lot.id);
+    expect(after?.unitCostFcfa).toBe(Math.round(newLineCost * factor));
+    // La perte reste sortie du stock : 100 reçus − 20 vendus − 10 perdus.
+    expect(after?.qtyRemaining).toBe(70);
+  });
+});
+
+describe("commande au prix à la pièce", () => {
+  // 20 cartons de 12 pièces à 3 RMB la pièce : 720 RMB de marchandise, 36 RMB par carton.
+  const pieceInput = async (piecesPerUnit: number | null): Promise<PurchaseOrderInput> => {
+    const { input, wax } = await orderInput();
+    return {
+      ...input,
+      freightCbm: 0,
+      items: [
+        {
+          piecesPerUnit,
+          pricingBasis: "piece",
+          productId: wax.id,
+          qty: 20,
+          trips: 1,
+          unitPrice: 3,
+        },
+      ],
+      localTransportFcfa: 0,
+    };
+  };
+
+  it("multiplie le prix d'une pièce par les pièces par carton et le nombre de cartons", async () => {
+    const order = await create(await pieceInput(12));
+    const detail = await getPurchaseOrder(db, order.id);
+    expect(detail.costs.goodsAmount).toBe(720);
+    expect(detail.items[0]).toMatchObject({ piecesPerUnit: 12, pricingBasis: "piece" });
+    // Sans frais, le coût d'un carton est celui de ses 12 pièces.
+    expect(detail.items[0]?.unitCostFcfa).toBe(Math.round(detail.costs.goodsFcfa / 20));
+  });
+
+  it("exige le nombre de pièces par unité", async () => {
+    const parsed = purchaseOrderInputSchema.safeParse(await pieceInput(null));
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues[0]?.path).toEqual(["items", 0, "piecesPerUnit"]);
   });
 });

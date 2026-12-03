@@ -24,6 +24,7 @@ import {
 } from "@G-stock/db/schema/purchasing";
 import { stockLots, stockMovements } from "@G-stock/db/schema/stock";
 import { ORPCError } from "@orpc/server";
+import { roundFcfa } from "@G-stock/core/currency";
 import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { AnyColumn, SQL } from "drizzle-orm";
 
@@ -254,6 +255,9 @@ const insertItems = async (
   await executor.insert(purchaseOrderItems).values(
     input.items.map((item, index) => ({
       orderId,
+      // Figé sur la ligne : changer le produit plus tard ne réécrit pas la commande.
+      piecesPerUnit:
+        item.pricingBasis === "piece" ? (item.piecesPerUnit ?? null) : null,
       pricingBasis: item.pricingBasis,
       productId: item.productId,
       qty: item.qty,
@@ -609,9 +613,16 @@ const syncOrderLineLots = async (
       `reçu ${formatQty(lot.qtyInitial)} → ${formatQty(receivedQty)}`
     );
   }
-  if (unitCostFcfa !== lot.unitCostFcfa) {
+  // Une perte reportée sur le coût a renchéri le reste du lot : la correction garde ce surcoût,
+  // dans la même proportion, au lieu de l'effacer.
+  const lossFactor =
+    item.unitCostFcfa > 0 && lot.unitCostFcfa !== item.unitCostFcfa
+      ? lot.unitCostFcfa / item.unitCostFcfa
+      : 1;
+  const lotUnitCostFcfa = roundFcfa(unitCostFcfa * lossFactor);
+  if (lotUnitCostFcfa !== lot.unitCostFcfa) {
     changes.push(
-      `coût ${formatFcfa(lot.unitCostFcfa)} → ${formatFcfa(unitCostFcfa)}`
+      `coût ${formatFcfa(lot.unitCostFcfa)} → ${formatFcfa(lotUnitCostFcfa)}`
     );
   }
   await executor
@@ -620,7 +631,7 @@ const syncOrderLineLots = async (
       qtyInitial: receivedQty,
       qtyRemaining: roundQty(receivedQty - consumedQty),
       receivedAt: params.receivedAt,
-      unitCostFcfa,
+      unitCostFcfa: lotUnitCostFcfa,
     })
     .where(eq(stockLots.id, lot.id));
   const updated = await executor
@@ -870,6 +881,8 @@ export const getPurchaseOrder = async (executor: Executor, id: string) => {
       item: purchaseOrderItems,
       lotCode: stockLots.lotCode,
       lotId: stockLots.id,
+      lotQtyRemaining: stockLots.qtyRemaining,
+      lotUnitCostFcfa: stockLots.unitCostFcfa,
       productArchivedAt: products.archivedAt,
       productName: products.name,
       productUnit: products.unit,
@@ -888,6 +901,51 @@ export const getPurchaseOrder = async (executor: Executor, id: string) => {
     .leftJoin(user, eq(user.id, purchaseRevisions.createdBy))
     .where(eq(purchaseRevisions.orderId, id))
     .orderBy(desc(purchaseRevisions.revisionDate), desc(purchaseRevisions.id));
+  // Pertes constatées après la réception, sur les lots de la commande.
+  const lossRows = await executor
+    .select({
+      authorName: user.name,
+      id: stockMovements.id,
+      occurredAt: stockMovements.occurredAt,
+      orderItemId: purchaseOrderItems.id,
+      qty: stockMovements.qty,
+      reason: stockMovements.reason,
+      unitCostFcfa: stockMovements.unitCostFcfa,
+    })
+    .from(stockMovements)
+    .innerJoin(stockLots, eq(stockLots.id, stockMovements.lotId))
+    .innerJoin(
+      purchaseOrderItems,
+      eq(purchaseOrderItems.id, stockLots.orderItemId)
+    )
+    .leftJoin(user, eq(user.id, stockMovements.createdBy))
+    .where(
+      and(
+        eq(purchaseOrderItems.orderId, id),
+        eq(stockMovements.referenceType, "loss")
+      )
+    )
+    .orderBy(asc(stockMovements.occurredAt), asc(stockMovements.id));
+  const productNameByItem = new Map(
+    rows.map(({ item, productName }) => [item.id, productName])
+  );
+  const losses = lossRows.map((loss) => ({
+    ...loss,
+    productName: productNameByItem.get(loss.orderItemId) ?? "",
+    qty: roundQty(-loss.qty),
+    valueFcfa: roundFcfa(-loss.qty * loss.unitCostFcfa),
+  }));
+  const lossOf = (itemId: string) =>
+    losses
+      .filter((loss) => loss.orderItemId === itemId)
+      .reduce(
+        (sum, loss) => ({
+          lossFcfa: sum.lossFcfa + loss.valueFcfa,
+          lossQty: roundQty(sum.lossQty + loss.qty),
+        }),
+        { lossFcfa: 0, lossQty: 0 }
+      );
+
   const itemRows = rows.map(({ item }) => item);
   // L'estimation reste celle de la commande (taux de la commande, sans versements) : elle sert de
   // référence pour mesurer l'écart avec les frais réels et les taux obtenus.
@@ -896,6 +954,7 @@ export const getPurchaseOrder = async (executor: Executor, id: string) => {
   const items = rows.map(({ item, ...extra }, index) => ({
     ...item,
     ...extra,
+    ...lossOf(item.id),
     costPerTonFcfa: costs.lines[index]?.costPerTonFcfa ?? null,
     goodsAmount: costs.lines[index]?.goodsAmount ?? 0,
     goodsFcfa: costs.lines[index]?.goodsFcfa ?? 0,
@@ -922,6 +981,8 @@ export const getPurchaseOrder = async (executor: Executor, id: string) => {
     fees,
     isLocked: LOCKED_STATUSES.has(row.order.status),
     items,
+    /** Pertes constatées après la réception, la plus ancienne d'abord. */
+    losses,
     payment: paymentSituationOf(row.order, itemRows, payments, costs.goodsFcfa),
     /** Versements, annulés compris (barrés à l'écran), le plus ancien d'abord. */
     payments,

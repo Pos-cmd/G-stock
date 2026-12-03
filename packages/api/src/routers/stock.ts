@@ -3,11 +3,19 @@ import {
   lotAdjustSchema,
   lotEntrySchema,
   lotListSchema,
+  lotLossSchema,
   movementListSchema,
   unpackSchema,
 } from "../schemas/stock";
 import { getStockSummary } from "../services/products";
-import { adjustLot, createLot, listLots, listMovements, unpackProduct } from "../services/stock";
+import {
+  adjustLot,
+  createLot,
+  declareLotLoss,
+  listLots,
+  listMovements,
+  unpackProduct,
+} from "../services/stock";
 
 export const stockRouter = {
   lots: {
@@ -28,6 +36,14 @@ export const stockRouter = {
         }),
       ),
     ),
+
+    declareLoss: protectedProcedure
+      .input(lotLossSchema)
+      .handler(({ context, input }) =>
+        context.db.transaction((tx) =>
+          declareLotLoss(tx, { ...input, userId: context.session.user.id }),
+        ),
+      ),
 
     list: protectedProcedure
       .input(lotListSchema)

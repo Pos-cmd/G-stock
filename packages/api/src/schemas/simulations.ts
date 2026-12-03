@@ -1,5 +1,5 @@
 import { ALLOCATION_METHODS, PRICING_BASES, SALE_PRICING_MODES } from "@G-stock/core/enums";
-import { MAX_MARGIN_RATE_PERCENT } from "@G-stock/core/simulation";
+import { MAX_LOSS_PERCENT, MAX_MARGIN_RATE_PERCENT } from "@G-stock/core/simulation";
 import { z } from "zod";
 
 import { idSchema, optionalText } from "./common";
@@ -20,6 +20,14 @@ export const salePricingSchema = z
 
 export const simulationLineSchema = z.object({
   label: z.string().trim().min(1, "Indiquez le produit").max(120, "120 caractères maximum"),
+  /** Perte prévue en % de la quantité achetée : casse, manquants, coupe. */
+  lossPercent: z
+    .number()
+    .min(0, "La perte ne peut pas être négative")
+    .max(MAX_LOSS_PERCENT, `${MAX_LOSS_PERCENT} % maximum`)
+    .nullish(),
+  /** Pièces par unité (ex. par carton) : base d'un prix à la pièce. */
+  piecesPerUnit: z.number().positive("Le nombre de pièces doit être supérieur à zéro").nullish(),
   pricing: salePricingSchema,
   pricingBasis: z.enum(PRICING_BASES).default("unit"),
   /** Produit du catalogue ; sans produit, la ligne garde son libellé. */
@@ -48,7 +56,11 @@ export const simulationDataFieldsSchema = z.object({
 interface WeightedSimulation {
   freightAllocation: string;
   fees: readonly { allocationMethod: string }[];
-  lines: readonly { pricingBasis?: string; weightTons?: number | null }[];
+  lines: readonly {
+    pricingBasis?: string;
+    weightTons?: number | null;
+    piecesPerUnit?: number | null;
+  }[];
 }
 
 /** Un prix à la tonne, comme un frais réparti au poids, exige le poids de chaque ligne. */
@@ -57,6 +69,13 @@ export const checkSimulationWeights = (data: WeightedSimulation, ctx: z.Refineme
     data.freightAllocation === "weight" ||
     data.fees.some((fee) => fee.allocationMethod === "weight");
   for (const [index, line] of data.lines.entries()) {
+    if (line.pricingBasis === "piece" && !line.piecesPerUnit) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Indiquez le nombre de pièces par unité pour un prix à la pièce",
+        path: ["lines", index, "piecesPerUnit"],
+      });
+    }
     if (line.weightTons) {
       continue;
     }

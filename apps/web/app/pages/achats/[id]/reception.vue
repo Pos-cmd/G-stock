@@ -11,8 +11,10 @@ import {
 import {
   computeLandedCostsFromFees,
   feeToFcfa,
+  lineLoss,
   totalGoodsAmount,
 } from "@G-stock/core/purchasing";
+import { roundQty } from "@G-stock/core/stock";
 import { paidGoodsFcfa } from "@G-stock/core/supplier-payments";
 import type { FormSubmitEvent } from "@nuxt/ui";
 import { useMutation, useQuery } from "@tanstack/vue-query";
@@ -308,6 +310,36 @@ const receivedLines = computed(() =>
     return qtyReceived > 0 ? [{ item, qtyReceived, unitCostFcfa }] : [];
   })
 );
+/**
+ * Perte d'une ligne : ce qui a été acheté mais n'entre pas en stock (manquant, casse). Elle se
+ * saisit au choix par la quantité reçue ou par la quantité perdue, les deux restent liées.
+ */
+const lostQtyAt = (index: number): number => {
+  const item = data.value?.items[index];
+  const received = state.items[index]?.qtyReceived ?? 0;
+  return item ? Math.max(roundQty(item.qty - received), 0) : 0;
+};
+const setLostQty = (index: number, lost: number | null | undefined) => {
+  const item = data.value?.items[index];
+  const line = state.items[index];
+  if (item && line) {
+    line.qtyReceived = Math.max(roundQty(item.qty - (lost ?? 0)), 0);
+  }
+};
+const lossFcfaAt = (index: number): number => {
+  const item = data.value?.items[index];
+  return item
+    ? lineLoss(
+        item.qty,
+        state.items[index]?.qtyReceived ?? item.qty,
+        costs.value.lines[index]?.totalFcfa ?? 0
+      ).lossFcfa
+    : 0;
+};
+const totalLossFcfa = computed(() =>
+  (data.value?.items ?? []).reduce((sum, _item, index) => sum + lossFcfaAt(index), 0)
+);
+
 const stockValueFcfa = computed(() =>
   receivedLines.value.reduce(
     (sum, line) => sum + line.qtyReceived * line.unitCostFcfa,
@@ -709,12 +741,15 @@ const confirmDescription = computed(
         :ui="{ container: 'lg:grid-cols-[minmax(0,1fr)]', wrapper: 'min-w-0' }"
       >
         <template #description>
-          En cas de manquant ou de casse, le coût de la ligne est réparti sur la
-          quantité reçue. Une ligne à 0 ne crée pas de lot.
+          En cas de manquant, de casse ou de perte, saisissez la quantité reçue
+          ou la quantité perdue : le coût de la ligne est réparti sur ce qui
+          entre en stock. Une ligne à 0 ne crée pas de lot. Une perte constatée
+          plus tard se déclare sur le lot, depuis la commande ou la fiche
+          produit.
         </template>
 
         <div class="border-default overflow-x-auto rounded-lg border">
-          <table class="w-full min-w-[52rem] text-sm">
+          <table class="w-full min-w-[60rem] text-sm">
             <thead
               class="bg-muted text-muted text-left font-mono text-[11px] tracking-[0.06em] uppercase"
             >
@@ -722,6 +757,7 @@ const confirmDescription = computed(
                 <th class="px-3 py-2 font-medium">Produit</th>
                 <th class="px-3 py-2 text-right font-medium">Commandé</th>
                 <th class="w-36 px-3 py-2 font-medium">Reçu</th>
+                <th class="w-36 px-3 py-2 font-medium">Perte</th>
                 <th class="px-3 py-2 text-right font-medium">Part des frais</th>
                 <th class="px-3 py-2 text-right font-medium">Coût unitaire</th>
                 <th class="px-3 py-2 text-right font-medium">
@@ -759,12 +795,30 @@ const confirmDescription = computed(
                   <p
                     v-if="
                       state.items[index] &&
-                      state.items[index].qtyReceived !== item.qty
+                      state.items[index].qtyReceived > item.qty
                     "
                     class="text-warning mt-1 text-xs tabular-nums"
                   >
-                    écart
-                    {{ formatQty(state.items[index].qtyReceived - item.qty) }}
+                    surplus +{{
+                      formatQty(state.items[index].qtyReceived - item.qty)
+                    }}
+                  </p>
+                </td>
+                <td class="px-3 py-2">
+                  <UInputNumber
+                    :model-value="lostQtyAt(index)"
+                    :min="0"
+                    :max="item.qty"
+                    :format-options="QUANTITY_FORMAT"
+                    :aria-label="`Quantité perdue, ${item.productName}`"
+                    class="w-full"
+                    @update:model-value="setLostQty(index, $event)"
+                  />
+                  <p
+                    v-if="lossFcfaAt(index) > 0"
+                    class="text-error mt-1 text-xs tabular-nums"
+                  >
+                    {{ formatFcfa(lossFcfaAt(index)) }} reportés
                   </p>
                 </td>
                 <td class="text-muted px-3 py-3 text-right tabular-nums">
@@ -790,6 +844,14 @@ const confirmDescription = computed(
             </tbody>
           </table>
         </div>
+        <UAlert
+          v-if="totalLossFcfa > 0"
+          color="error"
+          variant="subtle"
+          :icon="icons.stockMissing"
+          :title="`Pertes à la réception : ${formatFcfa(totalLossFcfa)}`"
+          description="La marchandise perdue reste payée : sa valeur est reportée sur le coût unitaire des quantités reçues, et les prix de vente se calculent sur ce coût."
+        />
       </UPageCard>
     </UForm>
 

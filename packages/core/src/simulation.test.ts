@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { DEFAULT_EXCHANGE_RATES } from "./currency";
-import { computeSimulation, pricingRates, salePriceFor } from "./simulation";
+import { computeSimulation, pricingRates, salePriceFor, sellableQtyOf } from "./simulation";
 import type { SimulationInput } from "./simulation";
 
 describe("prix de vente", () => {
@@ -83,5 +83,37 @@ describe("computeSimulation", () => {
     expect(pointes?.revenueFcfa).toBe(1_280_000);
     expect(result.revenueFcfa).toBe((galva?.revenueFcfa ?? 0) + 1_280_000);
     expect(result.marginFcfa).toBe(result.revenueFcfa - result.totalCostFcfa);
+  });
+
+  it("sans perte prévue, toute la quantité se vend", () => {
+    const result = computeSimulation(input);
+    expect(result.lossFcfa).toBe(0);
+    expect(result.lines[1]?.sellableQty).toBe(80);
+  });
+
+  it("répartit le coût d'une perte prévue sur la quantité qui reste à vendre", () => {
+    const withLoss: SimulationInput = {
+      ...input,
+      lines: input.lines.map((line, index) => (index === 1 ? { ...line, lossPercent: 10 } : line)),
+    };
+    const before = computeSimulation(input);
+    const after = computeSimulation(withLoss);
+    const pointes = after.lines[1];
+    // Le prix de revient total ne change pas : la perte renchérit chaque unité restante.
+    expect(after.totalCostFcfa).toBe(before.totalCostFcfa);
+    expect(pointes?.sellableQty).toBe(72);
+    expect(pointes?.lostQty).toBe(8);
+    expect(pointes?.unitCostFcfa).toBe(Math.round((pointes?.totalFcfa ?? 0) / 72));
+    expect(pointes?.lossFcfa).toBe(Math.round(((pointes?.totalFcfa ?? 0) * 8) / 80));
+    expect(after.lossFcfa).toBe(pointes?.lossFcfa);
+    // Seules les 72 unités restantes font du chiffre d'affaires, au prix saisi.
+    expect(pointes?.revenueFcfa).toBe(72 * 16_000);
+    expect(after.marginFcfa).toBe(after.revenueFcfa - after.totalCostFcfa);
+  });
+
+  it("plafonne la perte prévue", () => {
+    expect(sellableQtyOf({ lossPercent: 150, qty: 100 })).toBe(10);
+    expect(sellableQtyOf({ lossPercent: -5, qty: 100 })).toBe(100);
+    expect(sellableQtyOf({ lossPercent: 2.5, qty: 40 })).toBe(39);
   });
 });

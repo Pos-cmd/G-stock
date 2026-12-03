@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { getStockStatus, planFifo, weightedAverageCost } from "./stock";
+import { costAfterLoss, getStockStatus, planFifo, weightedAverageCost } from "./stock";
 
 describe("getStockStatus", () => {
   it("signale une rupture à zéro", () => {
@@ -52,5 +52,21 @@ describe("planFifo", () => {
 
   it("signale la quantité manquante", () => {
     expect(planFifo(lots, 20).missingQty).toBe(5);
+  });
+});
+
+describe("costAfterLoss", () => {
+  it("garde la valeur du lot en la répartissant sur les unités restantes", () => {
+    // 50 restants à 6 000 = 300 000 ; 10 perdus : 40 à 7 500.
+    expect(costAfterLoss(6000, 50, 10)).toBe(7500);
+  });
+
+  it("arrondit au franc", () => {
+    expect(costAfterLoss(1000, 3, 1)).toBe(1500);
+    expect(costAfterLoss(1000, 7, 1)).toBe(1167);
+  });
+
+  it("ne change rien quand tout le reste est perdu", () => {
+    expect(costAfterLoss(6000, 10, 10)).toBe(6000);
   });
 });
