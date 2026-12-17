@@ -31,8 +31,10 @@ export interface ComparableColumn {
   title: string;
   subtitle: string;
   date: Date;
-  /** Devise des prix fournisseur : les simulations sont en RMB. */
+  /** Devise des prix fournisseur. */
   currency: PurchaseCurrency;
+  /** Taux direct ; null = le RMB passe par le dollar. */
+  fcfaPerRmb: number | null;
   rmbPerUsd: number;
   fcfaPerUsd: number;
   freightCbm: number;
@@ -57,8 +59,9 @@ const simulationColumn = async (
   const simulation = await getSimulation(executor, id);
   const { data, result } = simulation;
   return {
-    currency: "rmb",
+    currency: data.currency,
     date: simulation.updatedAt,
+    fcfaPerRmb: data.rates.fcfaPerRmb ?? null,
     fcfaPerUsd: data.rates.fcfaPerUsd,
     fees: [
       { amountFcfa: result.freightFcfa, label: "Fret maritime" },
@@ -67,7 +70,7 @@ const simulationColumn = async (
     feesFcfa: result.feesFcfa,
     freightCbm: data.freightCbm,
     freightRatePerCbmFcfa: data.freightRatePerCbmFcfa,
-    goodsAmount: result.goodsRmb,
+    goodsAmount: result.goodsAmount,
     goodsFcfa: result.goodsFcfa,
     id,
     key: `simulation-${id}`,
@@ -76,14 +79,14 @@ const simulationColumn = async (
         label: line.label,
         productId: line.productId ?? productIdByName.get(normalizeLabel(line.label)),
       }),
-      currency: "rmb",
+      currency: data.currency,
       label: line.label,
       pricingBasis: line.pricingBasis ?? "unit",
       qty: line.qty,
       salePriceFcfa: result.lines[index]?.salePriceFcfa ?? null,
       unit: line.unit,
       unitCostFcfa: result.lines[index]?.unitCostFcfa ?? 0,
-      unitPrice: line.unitPriceRmb,
+      unitPrice: line.unitPrice,
       weightTons: line.weightTons ?? null,
     })),
     marginFcfa: result.marginFcfa,
@@ -111,6 +114,7 @@ const orderColumn = async (executor: Executor, id: string): Promise<ComparableCo
   return {
     currency: order.currency,
     date: order.receivedAt ?? order.orderDate,
+    fcfaPerRmb: order.fcfaPerRmb,
     fcfaPerUsd: order.fcfaPerUsd,
     fees,
     feesFcfa: order.costs.feesFcfa,

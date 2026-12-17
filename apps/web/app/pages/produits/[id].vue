@@ -3,6 +3,7 @@ import { rmbToFcfa } from "@G-stock/core/currency";
 import type { MovementType } from "@G-stock/core/enums";
 import { formatDate, formatFcfa, formatQty, formatRmb } from "@G-stock/core/format";
 import { LOT_SOURCE_LABELS } from "@G-stock/core/labels";
+import { amountPerPiece } from "@G-stock/core/purchasing";
 import type { TableColumn, TabsItem } from "@nuxt/ui";
 import { useMutation, useQuery } from "@tanstack/vue-query";
 
@@ -74,6 +75,20 @@ const openSalesDay = (date: string) =>
 const STOCK_COLORS = { low: "warning", ok: "success", out: "error" } as const;
 const stockColor = computed(() => STOCK_COLORS[product.data.value?.status ?? "ok"]);
 
+/** Montant ramené à la pièce, pour un produit compté en cartons. */
+const perPieceLabel = (amountFcfa: number | null | undefined): string => {
+  const perPiece = amountFcfa
+    ? amountPerPiece(amountFcfa, product.data.value?.piecesPerUnit)
+    : null;
+  return perPiece === null ? "" : `${formatFcfa(perPiece)} la pièce`;
+};
+const averageCostPerPiece = computed(() =>
+  product.data.value?.stockQty ? perPieceLabel(product.data.value.averageCostFcfa) : "",
+);
+const referencePricePerPiece = computed(() => {
+  const price = product.data.value?.referencePriceRmb;
+  return price ? perPieceLabel(rmbToFcfa(price, settingsStore.rates)) : "";
+});
 const isArchived = computed(() => Boolean(product.data.value?.archivedAt));
 const subtitle = computed(() => {
   const data = product.data.value;
@@ -128,7 +143,7 @@ const movementFilters = computed(() => ({
   type: movementType.value === "all" ? null : movementType.value,
 }));
 const hasMovementFilters = computed(
-  () => movementType.value !== "all" || movementFrom.value !== "" || movementTo.value !== ""
+  () => movementType.value !== "all" || movementFrom.value !== "" || movementTo.value !== "",
 );
 const resetMovementFilters = () => {
   movementType.value = "all";
@@ -297,7 +312,11 @@ const lotColumns: TableColumn<StockLot>[] = [
           :value="
             product.data.value?.stockQty ? formatFcfa(product.data.value.averageCostFcfa) : '—'
           "
-          :hint="product.data.value ? `par ${product.data.value.unit}` : ''"
+          :hint="
+            [product.data.value ? `par ${product.data.value.unit}` : '', averageCostPerPiece]
+              .filter(Boolean)
+              .join(' · ')
+          "
         />
         <KpiCard
           label="Prix de vente conseillé"
@@ -310,14 +329,25 @@ const lotColumns: TableColumn<StockLot>[] = [
               : '—'
           "
           :hint="
-            unitMargin
-              ? `Marge estimée : ${formatFcfa(unitMargin.amount)} (${percentFormatter.format(unitMargin.rate)})`
-              : ''
+            [
+              perPieceLabel(product.data.value?.suggestedSalePriceFcfa),
+              unitMargin
+                ? `Marge estimée : ${formatFcfa(unitMargin.amount)} (${percentFormatter.format(unitMargin.rate)})`
+                : '',
+            ]
+              .filter(Boolean)
+              .join(' · ')
           "
         />
       </div>
 
       <UPageCard v-if="product.data.value" variant="subtle" title="Informations">
+        <img
+          v-if="product.data.value.imageVersion"
+          :src="productPhotoUrl(productId, product.data.value.imageVersion) ?? undefined"
+          :alt="product.data.value.name"
+          class="border-default max-h-64 max-w-full justify-self-start rounded-lg border bg-white object-contain"
+        />
         <dl class="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <dt class="text-muted">Statut</dt>
@@ -347,6 +377,7 @@ const lotColumns: TableColumn<StockLot>[] = [
                   {{
                     formatFcfa(rmbToFcfa(product.data.value.referencePriceRmb, settingsStore.rates))
                   }}
+                  <template v-if="referencePricePerPiece">· {{ referencePricePerPiece }}</template>
                 </span>
               </template>
               <template v-else>—</template>

@@ -1,4 +1,4 @@
-import { purchaseAmountToFcfa, purchaseAmountToUsd, roundFcfa } from "./currency";
+import { hasDirectRmbRate, purchaseAmountToFcfa, purchaseAmountToUsd, roundFcfa } from "./currency";
 import type { ExchangeRates } from "./currency";
 import type { AllocationMethod, FeeCurrency, PricingBasis, PurchaseCurrency } from "./enums";
 import { roundQty } from "./stock";
@@ -61,7 +61,8 @@ export interface LandedCostBreakdown {
   currency: PurchaseCurrency;
   /** Valeur de la marchandise dans la devise de la commande. */
   goodsAmount: number;
-  goodsUsd: number;
+  /** Équivalent en dollars ; null pour du RMB converti au taux direct : le dollar n'intervient pas. */
+  goodsUsd: number | null;
   goodsFcfa: number;
   feesFcfa: number;
   totalFcfa: number;
@@ -116,6 +117,16 @@ export const unitPriceOfStockUnit = (item: {
   return item.pricingBasis === "weight" ? null : item.unitPrice;
 };
 
+/**
+ * Montant ramené à une pièce (un carton de 24 à 12 000 FCFA : 500 FCFA la pièce). `null` quand
+ * l'unité ne contient pas plusieurs pièces : le prix à l'unité dit déjà tout.
+ */
+export const amountPerPiece = (
+  amountFcfa: number,
+  piecesPerUnit: number | null | undefined,
+): number | null =>
+  piecesPerUnit && piecesPerUnit > 1 ? roundFcfa(amountFcfa / piecesPerUnit) : null;
+
 export const totalGoodsAmount = (items: readonly LandedCostItem[]): number =>
   items.reduce((sum, item) => sum + lineGoodsAmount(item), 0);
 
@@ -164,6 +175,9 @@ const allocationWeight = (
   if (method === "weight") {
     return Math.max(item.weightTons ?? 0, 0);
   }
+  if (method === "quantity") {
+    return Math.max(item.qty, 0);
+  }
   if (method === "value") {
     return goodsFcfa;
   }
@@ -172,7 +186,7 @@ const allocationWeight = (
 
 /**
  * Prix de revient d'une commande à partir d'une liste de frais : marchandise convertie en FCFA
- * (RMB → USD → FCFA, ou USD → FCFA, à l'unité ou à la tonne), puis chaque frais réparti entre
+ * (taux direct, RMB → USD → FCFA, ou USD → FCFA, à l'unité ou à la tonne), puis chaque frais réparti entre
  * les lignes selon sa propre méthode. Le coût unitaire divise le total de la ligne par la
  * quantité reçue si elle est connue, sinon par la quantité commandée.
  *
@@ -237,7 +251,10 @@ export const computeLandedCostsFromFees = (input: {
     feesFcfa,
     goodsAmount,
     goodsFcfa,
-    goodsUsd: purchaseAmountToUsd(goodsAmount, input.currency, input.rates),
+    goodsUsd:
+      input.currency === "rmb" && hasDirectRmbRate(input.rates)
+        ? null
+        : purchaseAmountToUsd(goodsAmount, input.currency, input.rates),
     lines,
     totalFcfa: goodsFcfa + feesFcfa,
     totalWeightTons: input.items.reduce((sum, item) => sum + (item.weightTons ?? 0), 0),

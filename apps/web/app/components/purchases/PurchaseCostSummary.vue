@@ -17,7 +17,8 @@ const {
     currency: PurchaseCurrency;
     /** Dans la devise de la commande. */
     goodsAmount: number;
-    goodsUsd: number;
+    /** `null` : RMB converti directement, sans équivalent en dollars. */
+    goodsUsd: number | null;
     goodsFcfa: number;
     feesFcfa: number;
     totalFcfa: number;
@@ -57,7 +58,9 @@ const estimateGap = computed(() =>
           <span class="text-highlighted font-medium">{{ formatFcfa(costs.goodsFcfa) }}</span>
           <p class="text-dimmed text-xs">
             {{ formatCurrency(costs.goodsAmount, costs.currency) }}
-            <template v-if="costs.currency !== 'usd'"> · {{ formatUsd(costs.goodsUsd) }}</template>
+            <template v-if="costs.currency !== 'usd' && costs.goodsUsd !== null">
+              · {{ formatUsd(costs.goodsUsd) }}
+            </template>
             <template v-if="costs.totalWeightTons > 0">
               · {{ formatQty(costs.totalWeightTons, "T") }}
             </template>

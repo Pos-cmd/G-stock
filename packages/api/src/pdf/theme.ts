@@ -1,4 +1,5 @@
 import { formatDateTime, formatFcfa } from "@G-stock/core/format";
+import { amountPerPiece } from "@G-stock/core/purchasing";
 import type {
   Content,
   ContentTable,
@@ -24,6 +25,15 @@ const PAGE_MARGINS: [number, number, number, number] = [40, 110, 40, 60];
 export const pdfText = (value: string): string => value.replaceAll(" ", " ");
 
 export const money = (amount: number): string => pdfText(formatFcfa(amount));
+
+/** Montant par unité, suivi de son équivalent par pièce quand l'unité en contient plusieurs. */
+export const moneyWithPiece = (
+  amountFcfa: number,
+  piecesPerUnit: number | null | undefined,
+): string => {
+  const perPiece = amountPerPiece(amountFcfa, piecesPerUnit);
+  return perPiece === null ? money(amountFcfa) : `${money(amountFcfa)}\n${money(perPiece)} / pièce`;
+};
 
 export interface Company {
   companyName: string;

@@ -144,6 +144,21 @@ describe("createPurchaseOrder", () => {
     expect(detail.isLocked).toBe(false);
   });
 
+  it("convertit au taux direct FCFA pour 1 RMB, jusqu'aux lots en stock", async () => {
+    const { input } = await orderInput({ fcfaPerRmb: 100 });
+    const order = await create(input);
+    const detail = await getPurchaseOrder(db, order.id);
+    expect(detail.items.map((item) => item.unitCostFcfa)).toEqual([
+      10_200, 5600,
+    ]);
+
+    await receive(order.id);
+    const lots = await db.select().from(stockLots).orderBy(asc(stockLots.id));
+    expect(lots.map((lot) => lot.unitCostFcfa).toSorted((a, b) => b - a)).toEqual(
+      [10_200, 5600]
+    );
+  });
+
   it("refuse un produit archivé", async () => {
     const { input, wax } = await orderInput();
     await setProductArchived(db, wax.id, true);

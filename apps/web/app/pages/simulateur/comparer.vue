@@ -3,6 +3,7 @@ import { MAX_COMPARED_ITEMS } from "@G-stock/api/schemas/comparison";
 import type { ComparisonItem } from "@G-stock/api/schemas/comparison";
 import { compareValues } from "@G-stock/core/comparison";
 import type { Preference } from "@G-stock/core/comparison";
+import { fcfaPerUnit } from "@G-stock/core/currency";
 import {
   formatCurrency,
   formatDate,
@@ -171,15 +172,22 @@ const metrics: Metric[] = [
   },
   {
     format: formatRate,
+    label: "FCFA pour 1 RMB",
+    preference: "lower",
+    value: (c) => (c.currency === "rmb" ? fcfaPerUnit("rmb", c) : null),
+  },
+  {
+    format: formatRate,
     label: "RMB pour 1 $",
     preference: "higher",
-    value: (c) => c.rmbPerUsd,
+    // Sans effet sur une colonne en dollars, ou en RMB au taux direct.
+    value: (c) => (c.currency === "rmb" && c.fcfaPerRmb === null ? c.rmbPerUsd : null),
   },
   {
     format: formatRate,
     label: "FCFA pour 1 $",
     preference: "lower",
-    value: (c) => c.fcfaPerUsd,
+    value: (c) => (c.currency === "usd" || c.fcfaPerRmb === null ? c.fcfaPerUsd : null),
   },
   {
     format: formatFcfa,

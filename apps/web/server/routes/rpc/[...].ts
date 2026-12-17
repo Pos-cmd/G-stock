@@ -32,7 +32,15 @@ const apiHandler = new OpenAPIHandler(appRouter, {
 
 export default defineEventHandler(async (event) => {
   await ensureDatabaseReady();
-  const request = toWebRequest(event);
+  // Demande abandonnée par le navigateur : on arrête aussi le travail en cours (une lecture par
+  // l'IA est facturée à l'utilisateur).
+  const abandoned = new AbortController();
+  event.node.res.once("close", () => {
+    if (!event.node.res.writableEnded) {
+      abandoned.abort();
+    }
+  });
+  const request = new Request(toWebRequest(event), { signal: abandoned.signal });
   const context = await createContext({
     headers: request.headers,
   });

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { purchaseReceptionSchema } from "@G-stock/api/schemas/purchases";
 import type { AllocationMethod, FeeCurrency } from "@G-stock/core/enums";
-import { formatFcfa, formatQty } from "@G-stock/core/format";
+import { fcfaPerUnit } from "@G-stock/core/currency";
+import { formatExchangeRate, formatFcfa, formatQty } from "@G-stock/core/format";
 import { uuidv7 } from "@G-stock/core/ids";
 import {
   ALLOCATION_METHOD_LABELS,
@@ -257,6 +258,7 @@ const removeFee = (key: string) => {
 
 // Calcul en direct, avec la même fonction que le serveur.
 const rates = computed(() => ({
+  fcfaPerRmb: data.value?.fcfaPerRmb ?? null,
   fcfaPerUsd: data.value?.fcfaPerUsd ?? 1,
   rmbPerUsd: data.value?.rmbPerUsd ?? 1,
 }));
@@ -617,8 +619,9 @@ const confirmDescription = computed(
       >
         <template #description>
           Ils remplacent l'estimation de la commande. Un frais payé en USD ou en
-          RMB est converti aux taux de la commande ({{ data.rmbPerUsd }} RMB = 1
-          $ = {{ data.fcfaPerUsd }} FCFA).
+          RMB est converti aux taux de la commande (1 $ =
+          {{ formatExchangeRate(rates.fcfaPerUsd) }} FCFA, 1 RMB =
+          {{ formatExchangeRate(fcfaPerUnit("rmb", rates)) }} FCFA).
         </template>
 
         <UAlert

@@ -7,7 +7,8 @@ import { afterAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { useTestDatabase } from "../testing/database";
 import { createCustomer } from "./customers";
-import { generateDocument, getDocumentFile, listDocuments, safeFileName } from "./documents";
+import { safeFileName } from "../file-names";
+import { generateDocument, getDocumentFile, listDocuments } from "./documents";
 import { createProduct } from "./products";
 import { createPurchaseOrder, getPurchaseOrder } from "./purchases";
 import { addSaleDiscount, createSale } from "./sales";
@@ -182,7 +183,7 @@ describe("generateDocument", () => {
             qty: 10,
             trips: 1,
             unit: "rouleau",
-            unitPriceRmb: 50,
+            unitPrice: 50,
             weightTons: null,
           },
         ],

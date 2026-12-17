@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { adviseOrderAllocation } from "@G-stock/core/allocation-advice";
 import { uuidv7 } from "@G-stock/core/ids";
 import { idSchema } from "@G-stock/api/schemas/common";
 import {
@@ -6,28 +7,41 @@ import {
   purchaseItemSchema,
   purchaseOrderFieldsSchema,
 } from "@G-stock/api/schemas/purchases";
+import { normalizeLabel } from "@G-stock/core/comparison";
 import { PURCHASE_CURRENCIES } from "@G-stock/core/enums";
 import type { AllocationMethod, PricingBasis, PurchaseCurrency } from "@G-stock/core/enums";
-import { formatCurrency, formatFcfa, formatQty } from "@G-stock/core/format";
+import { formatCurrency, formatFcfa, formatQty, formatSupplierPrice } from "@G-stock/core/format";
 import {
   ALLOCATION_METHOD_LABELS,
   FEE_CURRENCY_LABELS,
   PRICING_BASIS_LABELS,
   PURCHASE_CURRENCY_LABELS,
 } from "@G-stock/core/labels";
-import { computeLandedCosts, stockQtyFromWeight, totalGoodsAmount } from "@G-stock/core/purchasing";
+import {
+  amountPerPiece,
+  computeLandedCosts,
+  feeToFcfa,
+  stockQtyFromWeight,
+  totalGoodsAmount,
+} from "@G-stock/core/purchasing";
 import { paidGoodsFcfa } from "@G-stock/core/supplier-payments";
 import type { FormSubmitEvent, RadioGroupItem } from "@nuxt/ui";
 import { useMutation, useQuery } from "@tanstack/vue-query";
 import { z } from "zod";
 
 import DateField from "~/components/common/DateField.vue";
+import AttachmentsCard from "~/components/documents/AttachmentsCard.vue";
+import DocumentImportModal from "~/components/documents/DocumentImportModal.vue";
 import ProductFormModal from "~/components/products/ProductFormModal.vue";
+import ProductPhoto from "~/components/products/ProductPhoto.vue";
+import AllocationAdvice from "~/components/purchases/AllocationAdvice.vue";
+import ExchangeRateFields from "~/components/purchases/ExchangeRateFields.vue";
 import PurchaseAllocationComparison from "~/components/purchases/PurchaseAllocationComparison.vue";
 import PurchaseCostSummary from "~/components/purchases/PurchaseCostSummary.vue";
 import SupplierFormModal from "~/components/purchases/SupplierFormModal.vue";
 import { useSettingsStore } from "~/stores/settings";
 import type { PurchaseOrderDetail } from "~/types/api";
+import type { DocumentImport } from "~/utils/documentImport";
 
 const icons = useIcons();
 
@@ -93,6 +107,8 @@ const newLine = (line: Partial<Omit<LineState, "key">> = {}): LineState => {
 interface FormState {
   allocationMethod: AllocationMethod;
   currency: PurchaseCurrency;
+  /** Taux direct ; `null` : le RMB passe par le dollar. */
+  fcfaPerRmb: number | null;
   fcfaPerUsd: number;
   freightCbm: number;
   freightRatePerCbmFcfa: number;
@@ -108,6 +124,7 @@ interface FormState {
 const emptyState = (): FormState => ({
   allocationMethod: "proportional",
   currency: "rmb",
+  fcfaPerRmb: settingsStore.rates.fcfaPerRmb ?? null,
   fcfaPerUsd: settingsStore.rates.fcfaPerUsd,
   freightCbm: 0,
   freightRatePerCbmFcfa: 0,
@@ -123,6 +140,7 @@ const emptyState = (): FormState => ({
 const stateFromOrder = (source: PurchaseOrderDetail): FormState => ({
   allocationMethod: source.allocationMethod,
   currency: source.currency,
+  fcfaPerRmb: source.fcfaPerRmb,
   fcfaPerUsd: source.fcfaPerUsd,
   freightCbm: source.freightCbm,
   freightRatePerCbmFcfa: source.freightRatePerCbmFcfa,
@@ -149,6 +167,8 @@ const buildState = (): FormState => (order ? stateFromOrder(order) : emptyState(
 
 const state = reactive<FormState>(buildState());
 const snapshot = ref("");
+/** Fichiers à joindre quand la commande sera enregistrée. */
+const pendingFiles = ref<File[]>([]);
 
 const serialize = () =>
   JSON.stringify({
@@ -171,6 +191,7 @@ onMounted(async () => {
   const draft = order ? undefined : takeFormDraft<FormState>("purchase");
   if (draft) {
     Object.assign(state, draft);
+    pendingFiles.value = takeDraftFiles("purchase");
   }
 });
 // Un rafraîchissement (changement de statut…) ne doit pas écraser une saisie en cours.
@@ -183,9 +204,10 @@ watch(
   },
 );
 watch(
-  state,
+  [state, pendingFiles],
   () => {
-    dirty.value = snapshot.value !== "" && serialize() !== snapshot.value;
+    dirty.value =
+      snapshot.value !== "" && (pendingFiles.value.length > 0 || serialize() !== snapshot.value);
   },
   { deep: true },
 );
@@ -230,6 +252,11 @@ const allocationItems: RadioGroupItem[] = [
     description: "Chaque ligne paie selon la valeur de sa marchandise.",
     label: ALLOCATION_METHOD_LABELS.value,
     value: "value",
+  },
+  {
+    description: "Chaque ligne paie selon son nombre de cartons, rouleaux ou sacs.",
+    label: ALLOCATION_METHOD_LABELS.quantity,
+    value: "quantity",
   },
 ];
 
@@ -316,10 +343,7 @@ const costItems = computed(() =>
     weightTons: line.weightTons || null,
   })),
 );
-const costRates = computed(() => ({
-  fcfaPerUsd: state.fcfaPerUsd > 0 ? state.fcfaPerUsd : 1,
-  rmbPerUsd: state.rmbPerUsd > 0 ? state.rmbPerUsd : 1,
-}));
+const costRates = computed(() => usableRates(state));
 /** Marchandise comptée au taux des versements quand il y en a : le coût réel, pas l'estimé. */
 const paidGoods = computed(() =>
   paidGoodsFcfa({
@@ -344,6 +368,37 @@ const costs = computed(() =>
   }),
 );
 
+const advice = computed(() =>
+  adviseOrderAllocation(
+    costItems.value.map((item, index) => {
+      const line = state.items[index];
+      return { ...item, unit: line ? unitOf(line) : "unité" };
+    }),
+    state.currency,
+    costs.value,
+  ),
+);
+const adviceItems = computed(() =>
+  advice.value
+    ? [
+        {
+          ...advice.value,
+          followed: state.allocationMethod === advice.value.method,
+          label: "Tous les frais",
+        },
+      ]
+    : [],
+);
+const applyAdvice = () => {
+  state.allocationMethod = advice.value?.method ?? state.allocationMethod;
+};
+
+const productOf = (line: LineState) =>
+  line.productId ? productsById.value.get(line.productId) : undefined;
+const showPhotos = computed(() => state.items.some((line) => productOf(line)?.imageVersion));
+const costPerPiece = (line: LineState, index: number) =>
+  amountPerPiece(costs.value.lines[index]?.unitCostFcfa ?? 0, line.piecesPerUnit);
+
 /** Lignes lisibles pour la comparaison des méthodes de répartition. */
 const comparisonLines = computed(() =>
   state.items.map((line) => ({
@@ -365,16 +420,6 @@ const fees = computed(() => ({
   localTransportFcfa: state.localTransportFcfa || 0,
   otherFeesFcfa: state.otherFeesFcfa || 0,
 }));
-
-const useCurrentRates = () => {
-  state.rmbPerUsd = settingsStore.rates.rmbPerUsd;
-  state.fcfaPerUsd = settingsStore.rates.fcfaPerUsd;
-};
-const ratesDiffer = computed(
-  () =>
-    state.rmbPerUsd !== settingsStore.rates.rmbPerUsd ||
-    state.fcfaPerUsd !== settingsStore.rates.fcfaPerUsd,
-);
 
 // Création rapide depuis le formulaire
 const productModalOpen = ref(false);
@@ -411,10 +456,60 @@ const onSupplierCreated = async (id: string) => {
   state.supplierId = id;
 };
 
+// Import d'un devis lu par l'IA : il remplit la saisie, sans enregistrer la commande.
+const importOpen = ref(false);
+const applyImport = async (result: DocumentImport) => {
+  // Les produits que l'import vient de créer doivent figurer dans les listes de choix.
+  await products.refetch();
+  const kept = state.items.filter((line) => line.productId || line.unitPrice);
+  // Des prix ou des versements déjà saisis gardent leur devise : ceux du document y sont convertis.
+  const keepsCurrency = currencyLocked.value || kept.some((line) => line.unitPrice > 0);
+  const currency = keepsCurrency ? state.currency : result.currency;
+  const rates = costRates.value;
+  state.currency = currency;
+  state.items = [
+    ...kept,
+    ...result.lines.map((line) =>
+      newLine({
+        piecesPerUnit: line.piecesPerUnit,
+        pricingBasis: line.pricingBasis,
+        productId: line.productId ?? undefined,
+        qty: line.qty ?? 1,
+        unitPrice: importedPrice(line.unitPrice, result.currency, currency, rates),
+        weightTons: line.weightTons,
+      }),
+    ),
+  ];
+  state.otherFeesFcfa = result.fees.reduce(
+    (sum, fee) => sum + feeToFcfa(fee.amount, fee.currency, rates),
+    state.otherFeesFcfa || 0,
+  );
+  if (!state.freightCbm && result.freightCbm) {
+    state.freightCbm = result.freightCbm;
+  }
+  const supplierLabel = normalizeLabel(result.supplierName ?? "");
+  state.supplierId ??= supplierLabel
+    ? (suppliers.data.value ?? []).find((item) => normalizeLabel(item.name) === supplierLabel)?.id
+    : undefined;
+  const origin = [result.supplierName, result.documentNumber].filter(Boolean).join(" · ");
+  state.notes = appendNote(state.notes, origin && `Document : ${origin}`);
+  pendingFiles.value = [...pendingFiles.value, ...result.files];
+  const count = result.lines.length;
+  notify.success(
+    `${count} ligne${count > 1 ? "s reprises" : " reprise"} du document`,
+    currency === result.currency
+      ? "Vérifiez, puis enregistrez la commande."
+      : `Prix convertis en ${FEE_CURRENCY_LABELS[currency]} aux taux de la commande.`,
+  );
+};
+
 // Enregistrement
+const { upload, uploading } = useAttachments();
 const createMutation = useMutation($orpc.purchases.create.mutationOptions());
 const updateMutation = useMutation($orpc.purchases.update.mutationOptions());
-const saving = computed(() => createMutation.isPending.value || updateMutation.isPending.value);
+const saving = computed(
+  () => createMutation.isPending.value || updateMutation.isPending.value || uploading.value,
+);
 
 const onSubmit = async (event: FormSubmitEvent<FormOutput>) => {
   const input = {
@@ -430,6 +525,12 @@ const onSubmit = async (event: FormSubmitEvent<FormOutput>) => {
     const saved = order
       ? await updateMutation.mutateAsync({ ...input, id: order.id })
       : await createMutation.mutateAsync(input);
+    if (saved) {
+      pendingFiles.value = await upload(pendingFiles.value, {
+        id: saved.id,
+        type: "purchase_order",
+      });
+    }
     await invalidatePurchases();
     snapshot.value = serialize();
     dirty.value = false;
@@ -445,7 +546,7 @@ const onSubmit = async (event: FormSubmitEvent<FormOutput>) => {
 defineExpose({
   saving,
   stashDraft: () => {
-    stashFormDraft("purchase", state);
+    stashFormDraft("purchase", state, pendingFiles.value);
   },
 });
 </script>
@@ -490,41 +591,14 @@ defineExpose({
             class="w-full"
           />
         </UFormField>
-
-        <UFormField label="Taux RMB pour 1 $" name="rmbPerUsd" required>
-          <UInputNumber
-            v-model="state.rmbPerUsd"
-            :min="0"
-            :step="0.01"
-            :format-options="RMB_RATE_FORMAT"
-            class="w-full"
-          />
-        </UFormField>
-        <UFormField label="Taux FCFA pour 1 $" name="fcfaPerUsd" required>
-          <UInputNumber
-            v-model="state.fcfaPerUsd"
-            :min="0"
-            :step="1"
-            :format-options="FCFA_RATE_FORMAT"
-            class="w-full"
-          />
-        </UFormField>
-        <div class="text-muted flex items-end pb-2 text-xs sm:col-span-2">
-          <p>
-            Taux figés sur cette commande.
-            <ULink
-              v-if="ratesDiffer"
-              as="button"
-              type="button"
-              class="text-primary font-medium"
-              @click="useCurrentRates"
-            >
-              Reprendre les taux des paramètres ({{ settingsStore.rates.rmbPerUsd }} /
-              {{ settingsStore.rates.fcfaPerUsd }})
-            </ULink>
-          </p>
-        </div>
       </div>
+      <ExchangeRateFields
+        v-model:rmb-per-usd="state.rmbPerUsd"
+        v-model:fcfa-per-usd="state.fcfaPerUsd"
+        v-model:fcfa-per-rmb="state.fcfaPerRmb"
+        :currencies="[state.currency]"
+        hint="Taux figés sur cette commande."
+      />
     </UPageCard>
 
     <UPageCard
@@ -533,9 +607,9 @@ defineExpose({
       :ui="{ container: 'lg:grid-cols-[minmax(0,1fr)]', wrapper: 'min-w-0' }"
     >
       <template #description>
-        Prix fournisseur en {{ currencyLabel }}, à l'unité, à la tonne ou à la pièce (× pièces par carton), converti en FCFA aux taux
-        de la commande. La quantité est celle qui entre en stock (cartons, rouleaux…) ; le coût de
-        revient unitaire inclut la part des frais d'approche.
+        Prix fournisseur en {{ currencyLabel }}, à l'unité, à la tonne ou à la pièce (× pièces par
+        carton), converti en FCFA aux taux de la commande. La quantité est celle qui entre en stock
+        (cartons, rouleaux…) ; le coût de revient unitaire inclut la part des frais d'approche.
       </template>
 
       <UFormField name="items">
@@ -564,21 +638,29 @@ defineExpose({
             <tbody class="divide-default divide-y">
               <tr v-for="(line, index) in state.items" :key="line.key" class="align-top">
                 <td class="px-3 py-2">
-                  <UFormField :name="`items.${index}.productId`">
-                    <USelectMenu
-                      v-model="line.productId"
-                      :items="productItems"
-                      value-key="value"
-                      placeholder="Choisir un produit"
-                      :search-input="{ placeholder: 'Rechercher ou créer…' }"
-                      create-item
-                      :open="openMenuKey === line.key"
-                      class="w-full min-w-48"
-                      @update:open="openMenuKey = $event ? line.key : null"
-                      @update:model-value="onProductChange(line)"
-                      @create="createProduct(line, $event)"
+                  <div class="flex items-start gap-2">
+                    <ProductPhoto
+                      v-if="showPhotos"
+                      :name="productOf(line)?.name ?? ''"
+                      :product-id="line.productId"
+                      :version="productOf(line)?.imageVersion"
                     />
-                  </UFormField>
+                    <UFormField :name="`items.${index}.productId`" class="min-w-0 flex-1">
+                      <USelectMenu
+                        v-model="line.productId"
+                        :items="productItems"
+                        value-key="value"
+                        placeholder="Choisir un produit"
+                        :search-input="{ placeholder: 'Rechercher ou créer…' }"
+                        create-item
+                        :open="openMenuKey === line.key"
+                        class="w-full min-w-48"
+                        @update:open="openMenuKey = $event ? line.key : null"
+                        @update:model-value="onProductChange(line)"
+                        @create="createProduct(line, $event)"
+                      />
+                    </UFormField>
+                  </div>
                 </td>
                 <td class="px-3 py-2">
                   <UFormField :name="`items.${index}.qty`">
@@ -648,7 +730,13 @@ defineExpose({
                       <span class="text-muted text-xs">pièces / {{ unitOf(line) }}</span>
                     </div>
                     <p v-if="line.piecesPerUnit" class="text-dimmed mt-1 text-xs tabular-nums">
-                      = {{ formatCurrency((line.unitPrice || 0) * line.piecesPerUnit, state.currency) }}
+                      =
+                      {{
+                        formatSupplierPrice(
+                          (line.unitPrice || 0) * line.piecesPerUnit,
+                          state.currency,
+                        )
+                      }}
                       / {{ unitOf(line) }}
                     </p>
                   </UFormField>
@@ -677,6 +765,12 @@ defineExpose({
                   <span class="text-highlighted font-semibold">
                     {{ formatFcfa(costs.lines[index]?.unitCostFcfa ?? 0) }}
                   </span>
+                  <p
+                    v-if="costPerPiece(line, index) !== null"
+                    class="text-muted text-xs whitespace-nowrap"
+                  >
+                    {{ formatFcfa(costPerPiece(line, index) ?? 0) }} / pièce
+                  </p>
                   <p v-if="costs.lines[index]?.costPerTonFcfa" class="text-dimmed text-xs">
                     {{ formatFcfa(costs.lines[index]?.costPerTonFcfa ?? 0) }} / T
                   </p>
@@ -698,6 +792,13 @@ defineExpose({
       </UFormField>
 
       <div class="flex flex-wrap items-center gap-2">
+        <UButton
+          color="neutral"
+          variant="outline"
+          :icon="icons.ai"
+          label="Importer un document"
+          @click="importOpen = true"
+        />
         <UButton variant="soft" :icon="icons.plus" label="Ajouter une ligne" @click="addLine()" />
         <UButton
           color="neutral"
@@ -756,6 +857,13 @@ defineExpose({
             />
           </UFormField>
 
+          <AllocationAdvice
+            v-if="adviceItems.length > 0"
+            class="sm:col-span-2 xl:col-span-4"
+            :items="adviceItems"
+            @apply="applyAdvice"
+          />
+
           <UFormField
             label="Répartition des frais entre les produits"
             name="allocationMethod"
@@ -786,8 +894,8 @@ defineExpose({
       :ui="{ container: 'lg:grid-cols-[minmax(0,1fr)]', wrapper: 'min-w-0' }"
     >
       <template #description>
-        Le coût de revient de chaque produit selon les quatre méthodes, à frais constants : seule
-        la part de frais change, pas le total.
+        Le coût de revient de chaque produit selon chaque méthode, à frais constants : seule la part
+        de frais change, pas le total.
       </template>
       <PurchaseAllocationComparison
         :currency="state.currency"
@@ -809,6 +917,12 @@ defineExpose({
       />
     </UFormField>
 
+    <AttachmentsCard
+      v-model:pending="pendingFiles"
+      :owner="order ? { id: order.id, type: 'purchase_order' } : null"
+    />
+
+    <DocumentImportModal v-model:open="importOpen" target="purchase" @apply="applyImport" />
     <ProductFormModal
       v-model:open="productModalOpen"
       :initial="productInitial"

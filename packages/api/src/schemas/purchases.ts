@@ -49,6 +49,8 @@ export type PurchaseItemInput = z.input<typeof purchaseItemSchema>;
 export const purchaseOrderFieldsSchema = z.object({
   allocationMethod: z.enum(ALLOCATION_METHODS),
   currency: z.enum(PURCHASE_CURRENCIES),
+  /** Taux direct : FCFA pour 1 RMB ; vide = conversion par le dollar. */
+  fcfaPerRmb: exchangeRate.nullish(),
   fcfaPerUsd: exchangeRate,
   freightCbm: z.number().min(0, "Le volume ne peut pas être négatif"),
   freightRatePerCbmFcfa: fcfaAmount,

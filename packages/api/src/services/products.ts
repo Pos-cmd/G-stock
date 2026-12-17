@@ -1,13 +1,17 @@
 import { getStockStatus, roundQty } from "@G-stock/core/stock";
 import type { Executor } from "@G-stock/db";
-import { products } from "@G-stock/db/schema/catalog";
+import { productImages, products } from "@G-stock/db/schema/catalog";
 import { stockLots } from "@G-stock/db/schema/stock";
 import { ORPCError } from "@orpc/server";
 import { and, asc, count, eq, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import type { AnyColumn, SQL } from "drizzle-orm";
 import type { z } from "zod";
 
-import type { productInputSchema, productListSchema } from "../schemas/products";
+import type {
+  productImportSchema,
+  productInputSchema,
+  productListSchema,
+} from "../schemas/products";
 
 type ProductInput = z.output<typeof productInputSchema>;
 type ProductFilters = z.output<typeof productListSchema>;
@@ -29,6 +33,11 @@ const withStockStats = <T extends { alertThreshold: number }>(
   };
 };
 
+/** Version de la photo (sa date), `null` sans photo : de quoi construire son adresse. */
+export const imageVersionSql = sql<
+  number | null
+>`(select ${productImages.updatedAt} from ${productImages} where ${productImages.productId} = ${products.id})`;
+
 const containsInsensitive = (column: AnyColumn, needle: string): SQL =>
   sql`instr(lower(coalesce(${column}, '')), lower(${needle})) > 0`;
 
@@ -40,6 +49,7 @@ const selectProductsWithStock = (executor: Executor, where: SQL | undefined) =>
       category: products.category,
       createdAt: products.createdAt,
       id: products.id,
+      imageVersion: imageVersionSql,
       lotCount: count(stockLots.id),
       name: products.name,
       notes: products.notes,
@@ -123,6 +133,45 @@ export const createProduct = async (executor: Executor, input: ProductInput) => 
     throw new Error("L'insertion du produit n'a renvoyé aucune ligne");
   }
   return created;
+};
+
+/**
+ * Identifiants des produits demandés, dans le même ordre : un nom déjà connu est repris (et remis
+ * au catalogue s'il était archivé), un nouveau est créé. À appeler dans une transaction.
+ */
+export const ensureProducts = async (
+  executor: Executor,
+  items: z.output<typeof productImportSchema>["items"],
+): Promise<{ created: number; ids: string[] }> => {
+  const ids: string[] = [];
+  let created = 0;
+  for (const item of items) {
+    // Séquentiel : deux lignes du même nom doivent donner le même produit.
+    // oxlint-disable-next-line no-await-in-loop
+    const [existing] = await executor
+      .select({ archivedAt: products.archivedAt, id: products.id })
+      .from(products)
+      .where(sql`lower(${products.name}) = lower(${item.name})`);
+    if (existing?.archivedAt) {
+      // oxlint-disable-next-line no-await-in-loop
+      await setProductArchived(executor, existing.id, false);
+    }
+    if (existing) {
+      ids.push(existing.id);
+      continue;
+    }
+    // oxlint-disable-next-line no-await-in-loop
+    const product = await createProduct(executor, {
+      ...item,
+      alertThreshold: 0,
+      category: null,
+      notes: null,
+      suggestedSalePriceFcfa: null,
+    });
+    ids.push(product.id);
+    created += 1;
+  }
+  return { created, ids };
 };
 
 export const updateProduct = async (executor: Executor, id: string, input: ProductInput) => {

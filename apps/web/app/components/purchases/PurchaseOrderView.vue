@@ -5,6 +5,7 @@ import {
   formatFcfa,
   formatOrderRates,
   formatQty,
+  formatSupplierPrice,
 } from "@G-stock/core/format";
 import {
   ALLOCATION_METHOD_LABELS,
@@ -12,9 +13,12 @@ import {
   PRICING_BASIS_LABELS,
   PURCHASE_CURRENCY_LABELS,
 } from "@G-stock/core/labels";
+import { amountPerPiece } from "@G-stock/core/purchasing";
 import type { TableColumn } from "@nuxt/ui";
 
 import DataTable from "~/components/common/DataTable.vue";
+import AttachmentsCard from "~/components/documents/AttachmentsCard.vue";
+import ProductPhoto from "~/components/products/ProductPhoto.vue";
 import PurchaseAllocationComparison from "~/components/purchases/PurchaseAllocationComparison.vue";
 import PurchaseCostSummary from "~/components/purchases/PurchaseCostSummary.vue";
 import LotLossModal from "~/components/stock/LotLossModal.vue";
@@ -25,6 +29,7 @@ const { order } = defineProps<{ order: PurchaseOrderDetail }>();
 const icons = useIcons();
 
 const isReceived = computed(() => order.status === "received");
+const showPhotos = computed(() => order.items.some((item) => item.productImageVersion));
 const goodsHint = computed(() => {
   if (isReceived.value) {
     return order.receivedGoodsFcfa === null ? null : "Figée à la réception";
@@ -73,7 +78,10 @@ const lossLot = computed(() => {
     : null;
 });
 const canDeclareLoss = (item: PurchaseOrderItemRow) =>
-  isReceived.value && Boolean(item.lotId) && (item.lotQtyRemaining ?? 0) > 0 && !item.productArchivedAt;
+  isReceived.value &&
+  Boolean(item.lotId) &&
+  (item.lotQtyRemaining ?? 0) > 0 &&
+  !item.productArchivedAt;
 const openLoss = (item: PurchaseOrderItemRow) => {
   lossItem.value = item;
   lossOpen.value = true;
@@ -163,12 +171,20 @@ const columns = computed<TableColumn<PurchaseOrderItemRow>[]>(() => [
       storage-key="order-lines"
     >
       <template #productName-cell="{ row }">
-        <NuxtLink
-          :to="`/produits/${row.original.productId}`"
-          class="text-highlighted font-medium hover:underline"
-        >
-          {{ row.original.productName }}
-        </NuxtLink>
+        <div class="flex items-center gap-3">
+          <ProductPhoto
+            v-if="showPhotos"
+            :name="row.original.productName"
+            :product-id="row.original.productId"
+            :version="row.original.productImageVersion"
+          />
+          <NuxtLink
+            :to="`/produits/${row.original.productId}`"
+            class="text-highlighted font-medium hover:underline"
+          >
+            {{ row.original.productName }}
+          </NuxtLink>
+        </div>
       </template>
       <template #qty-cell="{ row }">
         <span class="tabular-nums">{{
@@ -191,7 +207,7 @@ const columns = computed<TableColumn<PurchaseOrderItemRow>[]>(() => [
       </template>
       <template #unitPrice-cell="{ row }">
         <span class="tabular-nums">{{
-          formatCurrency(row.original.unitPrice, order.currency)
+          formatSupplierPrice(row.original.unitPrice, order.currency)
         }}</span>
         <span class="text-dimmed ms-1 text-xs">
           {{ PRICING_BASIS_LABELS[row.original.pricingBasis] }}</span
@@ -221,6 +237,15 @@ const columns = computed<TableColumn<PurchaseOrderItemRow>[]>(() => [
         <span class="text-highlighted font-semibold tabular-nums">{{
           formatFcfa(row.original.unitCostFcfa)
         }}</span>
+        <p
+          v-if="amountPerPiece(row.original.unitCostFcfa, row.original.piecesPerUnit) !== null"
+          class="text-muted text-xs tabular-nums"
+        >
+          {{
+            formatFcfa(amountPerPiece(row.original.unitCostFcfa, row.original.piecesPerUnit) ?? 0)
+          }}
+          / pièce
+        </p>
         <p v-if="row.original.costPerTonFcfa" class="text-dimmed text-xs tabular-nums">
           {{ formatFcfa(row.original.costPerTonFcfa) }} / T
         </p>
@@ -300,6 +325,8 @@ const columns = computed<TableColumn<PurchaseOrderItemRow>[]>(() => [
       :product-name="lossItem?.productName"
     />
 
+    <AttachmentsCard :owner="{ id: order.id, type: 'purchase_order' }" />
+
     <UCollapsible>
       <template #default="{ open }">
         <UButton
@@ -320,7 +347,7 @@ const columns = computed<TableColumn<PurchaseOrderItemRow>[]>(() => [
             :fees-fcfa="order.costs.feesFcfa"
             :goods-fcfa="order.receivedGoodsFcfa ?? order.costs.goodsFcfa"
             :lines="comparisonLines"
-            :rates="{ fcfaPerUsd: order.fcfaPerUsd, rmbPerUsd: order.rmbPerUsd }"
+            :rates="order"
             :selected="order.allocationMethod"
           />
         </div>

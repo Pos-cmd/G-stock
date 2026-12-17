@@ -1,4 +1,5 @@
 import { createRequire } from "node:module";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { resolveMigrationsFolder } from "@G-stock/db/migrate";
@@ -21,6 +22,12 @@ const libsqlBindings = Object.keys(libsqlPackage.optionalDependencies).flatMap((
     throw error;
   }
 });
+/** Tables de pdf.js (caractères chinois, polices, images compressées), servies par G-stock. */
+const pdfjsRoot = path.dirname(createRequire(import.meta.url).resolve("pdfjs-dist/package.json"));
+const pdfjsAssets = ["cmaps", "iccs", "standard_fonts", "wasm"].map((folder) => ({
+  baseURL: `/pdfjs/${folder}`,
+  dir: path.join(pdfjsRoot, folder),
+}));
 const apiReference = {
   path: fileURLToPath(new URL("../../packages/api", import.meta.url)),
 };
@@ -74,6 +81,7 @@ export default defineNuxtConfig({
   modules: ["@varlock/nuxt-integration", "@nuxt/ui", "@pinia/nuxt", "@vueuse/nuxt"],
   nitro: {
     externals: { traceInclude: libsqlBindings },
+    publicAssets: pdfjsAssets,
     typescript: {
       tsConfig: { references: [apiReference] },
     },

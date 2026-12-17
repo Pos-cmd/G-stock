@@ -13,6 +13,7 @@ import ConfirmDialog from "~/components/common/ConfirmDialog.vue";
 import DataTable from "~/components/common/DataTable.vue";
 import PagePanel from "~/components/layout/PagePanel.vue";
 import ProductFormModal from "~/components/products/ProductFormModal.vue";
+import ProductPhoto from "~/components/products/ProductPhoto.vue";
 import StockStatusBadge from "~/components/products/StockStatusBadge.vue";
 import LotEntryModal from "~/components/stock/LotEntryModal.vue";
 import type { ProductRow } from "~/types/api";
@@ -286,23 +287,32 @@ const columns: TableColumn<Row>[] = [
       </template>
 
       <template #name-cell="{ row }">
-        <NuxtLink :to="`/produits/${row.original.id}`" class="group block min-w-44">
-          <span class="text-highlighted font-medium group-hover:underline">{{
-            row.original.name
-          }}</span>
-          <UBadge
-            v-if="row.original.archivedAt"
-            color="neutral"
-            variant="outline"
-            size="sm"
-            class="ms-2"
-          >
-            Archivé
-          </UBadge>
-          <p class="text-dimmed text-xs">
-            {{ [row.original.reference, row.original.category].filter(Boolean).join(" · ") || "—" }}
-          </p>
-        </NuxtLink>
+        <div class="flex items-center gap-3">
+          <ProductPhoto
+            :name="row.original.name"
+            :product-id="row.original.id"
+            :version="row.original.imageVersion"
+          />
+          <NuxtLink :to="`/produits/${row.original.id}`" class="group block min-w-44">
+            <span class="text-highlighted font-medium group-hover:underline">{{
+              row.original.name
+            }}</span>
+            <UBadge
+              v-if="row.original.archivedAt"
+              color="neutral"
+              variant="outline"
+              size="sm"
+              class="ms-2"
+            >
+              Archivé
+            </UBadge>
+            <p class="text-dimmed text-xs">
+              {{
+                [row.original.reference, row.original.category].filter(Boolean).join(" · ") || "—"
+              }}
+            </p>
+          </NuxtLink>
+        </div>
       </template>
 
       <template #revenueFcfa-cell="{ row }">

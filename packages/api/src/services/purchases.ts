@@ -35,6 +35,8 @@ import type {
   PurchaseReceptionInput,
   SupplierPaymentInput,
 } from "../schemas/purchases";
+import { detachFromPurchaseOrder } from "./attachments";
+import { imageVersionSql } from "./products";
 import { nextReference } from "./references";
 import { createLot } from "./stock";
 
@@ -49,6 +51,7 @@ const LOCKED_STATUSES = new Set<PurchaseOrderStatus>(["received", "cancelled"]);
 const REMOVABLE_STATUSES = new Set<PurchaseOrderStatus>(["draft", "cancelled"]);
 
 const ratesOf = (order: PurchaseOrderRow) => ({
+  fcfaPerRmb: order.fcfaPerRmb,
   fcfaPerUsd: order.fcfaPerUsd,
   rmbPerUsd: order.rmbPerUsd,
 });
@@ -223,6 +226,7 @@ const assertProductsActive = async (
 const orderValues = (input: PurchaseOrderInput) => ({
   allocationMethod: input.allocationMethod,
   currency: input.currency,
+  fcfaPerRmb: input.fcfaPerRmb ?? null,
   fcfaPerUsd: input.fcfaPerUsd,
   freightCbm: input.freightCbm,
   freightRatePerCbmFcfa: input.freightRatePerCbmFcfa,
@@ -241,7 +245,11 @@ const insertItems = async (
   input: PurchaseOrderInput,
   payments: readonly SupplierPaymentRow[] = []
 ) => {
-  const rates = { fcfaPerUsd: input.fcfaPerUsd, rmbPerUsd: input.rmbPerUsd };
+  const rates = {
+    fcfaPerRmb: input.fcfaPerRmb ?? null,
+    fcfaPerUsd: input.fcfaPerUsd,
+    rmbPerUsd: input.rmbPerUsd,
+  };
   const { lines } = computeLandedCosts({
     ...input,
     goodsFcfa: paidGoodsFcfa({
@@ -342,6 +350,7 @@ export const setPurchaseStatus = async (
   return order;
 };
 
+/** Rend les fichiers joints à effacer du disque une fois la transaction validée. */
 export const removePurchaseOrder = async (executor: Executor, id: string) => {
   const order = await getOrderRow(executor, id);
   if (!REMOVABLE_STATUSES.has(order.status)) {
@@ -357,8 +366,9 @@ export const removePurchaseOrder = async (executor: Executor, id: string) => {
         "Des versements au fournisseur sont enregistrés sur cette commande : elle est gardée pour la trace",
     });
   }
+  const orphanFiles = await detachFromPurchaseOrder(executor, id);
   await executor.delete(purchaseOrders).where(eq(purchaseOrders.id, id));
-  return { id };
+  return { id, orphanFiles };
 };
 
 /**
@@ -884,6 +894,7 @@ export const getPurchaseOrder = async (executor: Executor, id: string) => {
       lotQtyRemaining: stockLots.qtyRemaining,
       lotUnitCostFcfa: stockLots.unitCostFcfa,
       productArchivedAt: products.archivedAt,
+      productImageVersion: imageVersionSql,
       productName: products.name,
       productUnit: products.unit,
     })

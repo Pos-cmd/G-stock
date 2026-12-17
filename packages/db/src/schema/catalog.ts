@@ -1,4 +1,4 @@
-import { index, integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { blob, index, integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 
 import { createdAt, id, ref, timestamp, updatedAt } from "../columns";
@@ -27,6 +27,20 @@ export const products = sqliteTable(
   },
   (table) => [index("products_category_idx").on(table.category)],
 );
+
+/**
+ * Photo d'un produit : une petite image (quelques dizaines de Ko) gardée dans la base, donc
+ * comprise dans la sauvegarde quotidienne. Table à part : les listes ne la chargent pas.
+ */
+export const productImages = sqliteTable("product_images", {
+  productId: ref("product_id")
+    .primaryKey()
+    .references(() => products.id, { onDelete: "cascade" }),
+  mimeType: text("mime_type").notNull(),
+  data: blob("data", { mode: "buffer" }).notNull(),
+  // Sert aussi de version dans l'adresse de l'image : le navigateur peut la garder en cache.
+  updatedAt: updatedAt(),
+});
 
 export const suppliers = sqliteTable("suppliers", {
   id: id(),

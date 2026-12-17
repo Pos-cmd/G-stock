@@ -1,4 +1,9 @@
-import { ALLOCATION_METHODS, PRICING_BASES, SALE_PRICING_MODES } from "@G-stock/core/enums";
+import {
+  ALLOCATION_METHODS,
+  PRICING_BASES,
+  PURCHASE_CURRENCIES,
+  SALE_PRICING_MODES,
+} from "@G-stock/core/enums";
 import { MAX_LOSS_PERCENT, MAX_MARGIN_RATE_PERCENT } from "@G-stock/core/simulation";
 import { z } from "zod";
 
@@ -33,15 +38,19 @@ export const simulationLineSchema = z.object({
   /** Produit du catalogue ; sans produit, la ligne garde son libellé. */
   productId: idSchema.nullish(),
   qty: z.number().positive("La quantité doit être supérieure à zéro"),
+  /** Code de l'article chez le fournisseur : il devient la référence du produit créé. */
+  supplierCode: z.string().trim().max(60, "60 caractères maximum").nullish(),
   trips: z.number().positive("Au moins un voyage").default(1),
   unit: z.string().trim().min(1, "L'unité est obligatoire").max(30, "30 caractères maximum"),
-  unitPriceRmb: z.number().min(0, "Le prix ne peut pas être négatif"),
+  /** Dans la devise de la simulation. */
+  unitPrice: z.number().min(0, "Le prix ne peut pas être négatif"),
   weightTons: z.number().positive("Le poids doit être supérieur à zéro").nullish(),
 });
 
 const exchangeRate = z.number().positive("Le taux doit être supérieur à zéro");
 
 export const simulationDataFieldsSchema = z.object({
+  currency: z.enum(PURCHASE_CURRENCIES).default("rmb"),
   fees: z.array(purchaseFeeSchema).max(MAX_FEES, `${MAX_FEES} frais maximum`),
   freightAllocation: z.enum(ALLOCATION_METHODS),
   freightCbm: z.number().min(0, "Le volume ne peut pas être négatif"),
@@ -50,7 +59,12 @@ export const simulationDataFieldsSchema = z.object({
     .int("Montant entier en FCFA")
     .min(0, "Le montant ne peut pas être négatif"),
   lines: z.array(simulationLineSchema).min(1, "Ajoutez au moins un produit").max(MAX_LINES),
-  rates: z.object({ fcfaPerUsd: exchangeRate, rmbPerUsd: exchangeRate }),
+  rates: z.object({
+    /** Taux direct : FCFA pour 1 RMB ; vide = conversion par le dollar. */
+    fcfaPerRmb: exchangeRate.nullish(),
+    fcfaPerUsd: exchangeRate,
+    rmbPerUsd: exchangeRate,
+  }),
 });
 
 interface WeightedSimulation {

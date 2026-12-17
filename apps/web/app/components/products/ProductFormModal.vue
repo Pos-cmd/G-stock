@@ -11,11 +11,28 @@ import type { z } from "zod";
 import { useSettingsStore } from "~/stores/settings";
 import type { ProductDetail, ProductRow } from "~/types/api";
 import ResponsiveModal from "~/components/common/ResponsiveModal.vue";
+import ProductPhotoField from "~/components/products/ProductPhotoField.vue";
 
-const { product = null, initial = null } = defineProps<{
+const {
+  product = null,
+  initial = null,
+  initialPhoto = null,
+} = defineProps<{
   product?: ProductRow | ProductDetail | null;
   /** Création rapide : valeurs déjà connues (nom tapé, unité, prix de la ligne). */
-  initial?: Partial<Pick<ProductInput, "name" | "unit" | "referencePriceRmb" | "suggestedSalePriceFcfa" | "piecesPerUnit">> | null;
+  initial?: Partial<
+    Pick<
+      ProductInput,
+      | "name"
+      | "reference"
+      | "unit"
+      | "referencePriceRmb"
+      | "suggestedSalePriceFcfa"
+      | "piecesPerUnit"
+    >
+  > | null;
+  /** Photo déjà trouvée pour l'article (document importé). */
+  initialPhoto?: File | null;
 }>();
 const emit = defineEmits<{ saved: [id: string, name: string] }>();
 const open = defineModel<boolean>("open", { required: true });
@@ -48,11 +65,14 @@ const emptyState = (): ProductFormState => ({
 
 const state = reactive<ProductFormState>(emptyState());
 const isEdit = computed(() => product !== null);
+/** `undefined` : photo inchangée ; `null` : à retirer. */
+const photo = ref<File | null>();
 
 watch(open, async (isOpen) => {
   if (!isOpen) {
     return;
   }
+  photo.value = product ? undefined : (initialPhoto ?? undefined);
   await settingsStore.load();
   Object.assign(
     state,
@@ -82,13 +102,35 @@ const referencePriceFcfa = computed(() =>
 
 const createMutation = useMutation($orpc.products.create.mutationOptions());
 const updateMutation = useMutation($orpc.products.update.mutationOptions());
-const saving = computed(() => createMutation.isPending.value || updateMutation.isPending.value);
+const setPhotoMutation = useMutation($orpc.products.setPhoto.mutationOptions());
+const removePhotoMutation = useMutation($orpc.products.removePhoto.mutationOptions());
+const saving = computed(
+  () =>
+    createMutation.isPending.value ||
+    updateMutation.isPending.value ||
+    setPhotoMutation.isPending.value ||
+    removePhotoMutation.isPending.value,
+);
+
+/** Le produit est déjà enregistré : une photo refusée ne doit pas faire croire le contraire. */
+const savePhoto = async (id: string) => {
+  try {
+    if (photo.value) {
+      await setPhotoMutation.mutateAsync({ id, photo: photo.value });
+    } else if (photo.value === null && product?.imageVersion) {
+      await removePhotoMutation.mutateAsync({ id });
+    }
+  } catch (error) {
+    notify.error("Produit enregistré, mais pas sa photo", error);
+  }
+};
 
 const onSubmit = async (event: FormSubmitEvent<z.output<typeof productInputSchema>>) => {
   try {
     const saved = product
       ? await updateMutation.mutateAsync({ ...event.data, id: product.id })
       : await createMutation.mutateAsync(event.data);
+    await savePhoto(saved.id);
     await invalidateStock();
     notify.success(product ? "Produit mis à jour" : "Produit créé", saved.name);
     open.value = false;
@@ -113,6 +155,13 @@ const onSubmit = async (event: FormSubmitEvent<z.output<typeof productInputSchem
         class="grid gap-4 sm:grid-cols-2"
         @submit="onSubmit"
       >
+        <UFormField label="Photo" class="sm:col-span-2">
+          <ProductPhotoField
+            v-model="photo"
+            :saved-url="productPhotoUrl(product?.id, product?.imageVersion)"
+          />
+        </UFormField>
+
         <UFormField label="Nom" name="name" required class="sm:col-span-2">
           <UInput
             v-model="state.name"

@@ -3,7 +3,7 @@ import {
   formatDate,
   formatOrderRates,
   formatQty,
-  formatRmb,
+  formatSupplierPrice,
   formatUsd,
 } from "@G-stock/core/format";
 import {
@@ -28,6 +28,7 @@ import {
   documentFrame,
   infoGrid,
   money,
+  moneyWithPiece,
   notesBlock,
   pdfText,
   sectionTitle,
@@ -44,7 +45,6 @@ const percent = new Intl.NumberFormat("fr-FR", {
 });
 const rate = (value: number | null) => (value === null ? "—" : pdfText(percent.format(value)));
 const qty = (value: number, unit?: string | null) => pdfText(formatQty(value, unit));
-const rmb = (value: number) => pdfText(formatRmb(value));
 
 const feeDetail = (fee: { amount: number; currency: FeeCurrency }) =>
   fee.currency === "fcfa" ? "—" : pdfText(formatCurrency(fee.amount, fee.currency));
@@ -70,7 +70,7 @@ export const simulationDocument = (
       { label: "Mise à jour", value: formatDate(simulation.updatedAt) },
       {
         label: "Taux",
-        value: `${data.rates.rmbPerUsd} RMB = 1 $ = ${data.rates.fcfaPerUsd} FCFA`,
+        value: pdfText(formatOrderRates({ ...data.rates, currency: data.currency })),
       },
       {
         label: "Commande",
@@ -96,20 +96,23 @@ export const simulationDocument = (
           line.label,
           qty(line.qty, line.unit),
           ...(showWeight ? [line.weightTons ? qty(line.weightTons, "T") : "—"] : []),
-          `${rmb(line.unitPriceRmb)}${PRICING_BASIS_SUFFIXES[line.pricingBasis ?? "unit"]}`,
+          `${pdfText(formatSupplierPrice(line.unitPrice, data.currency))}${PRICING_BASIS_SUFFIXES[line.pricingBasis ?? "unit"]}`,
           money(computed?.goodsFcfa ?? 0),
           money(computed?.transportShareFcfa ?? 0),
           ...(showLoss
             ? [lostQty > 0 ? `${line.lossPercent} % · ${qty(lostQty, line.unit)}` : "—"]
             : []),
-          { bold: true, text: money(computed?.unitCostFcfa ?? 0) },
+          {
+            bold: true,
+            text: moneyWithPiece(computed?.unitCostFcfa ?? 0, line.piecesPerUnit),
+          },
         ];
       }),
       [
         "Total",
         "",
         ...(showWeight ? [result.totalWeightTons > 0 ? qty(result.totalWeightTons, "T") : ""] : []),
-        rmb(result.goodsRmb),
+        pdfText(formatCurrency(result.goodsAmount, data.currency)),
         money(result.goodsFcfa),
         money(result.feesFcfa),
         ...(showLoss ? [money(result.lossFcfa)] : []),
@@ -156,8 +159,11 @@ export const simulationDocument = (
         const margin = computed?.marginFcfa ?? 0;
         return [
           line.label,
-          money(computed?.unitCostFcfa ?? 0),
-          { bold: true, text: money(computed?.salePriceFcfa ?? 0) },
+          moneyWithPiece(computed?.unitCostFcfa ?? 0, line.piecesPerUnit),
+          {
+            bold: true,
+            text: moneyWithPiece(computed?.salePriceFcfa ?? 0, line.piecesPerUnit),
+          },
           money(computed?.unitMarginFcfa ?? 0),
           rate(computed?.markupRate ?? null),
           rate(computed?.marginRate ?? null),
@@ -368,7 +374,7 @@ export const purchaseOrderDocument = (
       { label: "Date de commande", value: formatDate(order.orderDate) },
       { label: "Statut", value: PURCHASE_ORDER_STATUS_LABELS[order.status] },
       { label: "Prix fournisseur", value: PURCHASE_CURRENCY_LABELS[order.currency] },
-      { label: "Taux", value: formatOrderRates(order) },
+      { label: "Taux", value: pdfText(formatOrderRates(order)) },
       {
         label: "Arrivée au port",
         value: order.arrivedAt ? formatDate(order.arrivedAt) : null,
@@ -398,10 +404,10 @@ export const purchaseOrderDocument = (
           ? `${qty(item.qtyReceived)} / ${qty(item.qty, item.productUnit)}`
           : qty(item.qty, item.productUnit),
         ...(showWeight ? [item.weightTons ? qty(item.weightTons, "T") : "—"] : []),
-        `${pdfText(formatCurrency(item.unitPrice, order.currency))}${PRICING_BASIS_SUFFIXES[item.pricingBasis]}`,
+        `${pdfText(formatSupplierPrice(item.unitPrice, order.currency))}${PRICING_BASIS_SUFFIXES[item.pricingBasis]}`,
         money(item.goodsFcfa),
         money(item.transportShareFcfa),
-        { bold: true, text: money(item.unitCostFcfa) },
+        { bold: true, text: moneyWithPiece(item.unitCostFcfa, item.piecesPerUnit) },
       ]),
       [
         "Total",
@@ -428,7 +434,7 @@ export const purchaseOrderDocument = (
     ),
     summaryBox([
       { label: "Marchandise", value: money(order.costs.goodsFcfa) },
-      ...(order.currency === "usd"
+      ...(order.currency === "usd" || order.costs.goodsUsd === null
         ? []
         : [{ label: "Soit en dollars", value: pdfText(formatUsd(order.costs.goodsUsd)) }]),
       { label: "Frais d'approche", value: money(order.costs.feesFcfa) },

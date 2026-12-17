@@ -38,6 +38,7 @@ export const ALLOCATION_METHODS = [
   "equal",
   "weight",
   "value",
+  "quantity",
 ] as const;
 export type AllocationMethod = (typeof ALLOCATION_METHODS)[number];
 
@@ -47,6 +48,10 @@ export type AllocationMethod = (typeof ALLOCATION_METHODS)[number];
  */
 export const PRICING_BASES = ["unit", "weight", "piece"] as const;
 export type PricingBasis = (typeof PRICING_BASES)[number];
+
+/** Conversion du RMB en FCFA : par le dollar (deux taux), ou par un taux direct. */
+export const RMB_CONVERSIONS = ["usd", "direct"] as const;
+export type RmbConversion = (typeof RMB_CONVERSIONS)[number];
 
 /** Devise dans laquelle un frais d'approche a été payé ; il est converti en FCFA. */
 export const FEE_CURRENCIES = ["fcfa", "usd", "rmb"] as const;
@@ -84,8 +89,27 @@ export const RECEIVABLE_LEVELS = [
 export type ReceivableLevel = (typeof RECEIVABLE_LEVELS)[number];
 
 /** Fixation du prix de vente dans le simulateur. */
-export const SALE_PRICING_MODES = ["markup", "margin", "price"] as const;
+export const SALE_PRICING_MODES = ["markup", "margin", "price", "piece"] as const;
 export type SalePricingMode = (typeof SALE_PRICING_MODES)[number];
+
+/** Fournisseurs d'IA proposés ; chacun est décrit dans le catalogue `ai-providers.ts`. */
+export const AI_PROVIDERS = [
+  "anthropic",
+  "openai",
+  "google",
+  "mistral",
+  "deepseek",
+  "qwen",
+  "moonshot",
+  "zhipu",
+  "minimax",
+  "doubao",
+  "siliconflow",
+  "openrouter",
+  "ollama",
+  "openai_compatible",
+] as const;
+export type AiProvider = (typeof AI_PROVIDERS)[number];
 
 export const DOCUMENT_TYPES = [
   "receipt",

@@ -75,6 +75,7 @@ const navigationIcons = {
 
 // Application : actions
 const actionIcons = {
+  ai: "i-tabler-sparkles",
   archive: "i-tabler-archive",
   calculate: "i-tabler-calculator",
   cancel: "i-tabler-ban",
@@ -95,6 +96,13 @@ const actionIcons = {
   unarchive: "i-tabler-archive-off",
   undo: "i-tabler-arrow-back-up",
   whatsapp: "i-tabler-brand-whatsapp",
+};
+
+// Application : fichiers joints
+const fileIcons = {
+  attachment: "i-tabler-paperclip",
+  image: "i-tabler-photo",
+  spreadsheet: "i-tabler-file-spreadsheet",
 };
 
 // Application : compte
@@ -205,6 +213,7 @@ export default defineAppConfig({
       ...nuxtUiIcons,
       ...navigationIcons,
       ...actionIcons,
+      ...fileIcons,
       ...accountIcons,
       ...stockIcons,
       ...salesIcons,

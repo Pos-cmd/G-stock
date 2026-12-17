@@ -1,3 +1,4 @@
+import { RMB_CONVERSIONS } from "@G-stock/core/enums";
 import { z } from "zod";
 
 const positiveRate = z.number().positive("Le taux doit être supérieur à zéro");
@@ -27,12 +28,16 @@ export const appSettingsSchema = z
       .trim()
       .min(1, "Indiquez un dossier")
       .max(500, "500 caractères maximum"),
+    /** Taux direct : FCFA pour 1 RMB, utilisé quand la conversion est directe. */
+    fcfaPerRmb: positiveRate,
     fcfaPerUsd: positiveRate,
     /** Indicatif ajouté aux numéros locaux des clients pour WhatsApp (ex. 228). */
     phoneCountryCode: z.string().trim().regex(COUNTRY_CODE, "Indicatif en chiffres, ex. 228"),
     receivableAlertDays: days,
     receivableCriticalDays: days,
     receivableWarningDays: days,
+    /** Conversion du RMB proposée d'office aux nouvelles simulations et commandes. */
+    rmbConversion: z.enum(RMB_CONVERSIONS),
     rmbPerUsd: positiveRate,
   })
   .refine(
