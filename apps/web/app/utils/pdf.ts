@@ -4,7 +4,7 @@ import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 import type { PhotoArea } from "~/utils/productPhotos";
 
 /**
- * pdf.js n'est chargé que pour lire un document : la bibliothèque et son worker pèsent lourd, le
+ * pdf.js n'est chargé que pour montrer ou lire un document : la bibliothèque et son worker pèsent lourd, le
  * reste de l'application n'en a pas besoin.
  */
 const importLibrary = async (): Promise<typeof PdfJs> => {
@@ -22,7 +22,7 @@ const loadLibrary = (): Promise<typeof PdfJs> => {
   return library;
 };
 
-/** Ouvre un PDF choisi par l'utilisateur. */
+/** Ouvre un PDF, choisi par l'utilisateur ou servi par G-stock. */
 export const openPdf = async (data: ArrayBuffer): Promise<PDFDocumentProxy> => {
   const pdfjs = await loadLibrary();
   // Un devis chinois n'embarque souvent pas ses polices : sans ces tables (servies par G-stock,
@@ -35,6 +35,33 @@ export const openPdf = async (data: ArrayBuffer): Promise<PDFDocumentProxy> => {
     standardFontDataUrl: "/pdfjs/standard_fonts/",
     wasmUrl: "/pdfjs/wasm/",
   }).promise;
+};
+
+/** Le temps de laisser la fenêtre d'impression lire le fichier avant de l'effacer. */
+const PRINT_CLEANUP_MS = 60_000;
+
+/** Imprime un PDF sans quitter l'écran, par un cadre caché. */
+export const printPdf = (file: Blob): void => {
+  const url = URL.createObjectURL(file);
+  const focused = window.document.activeElement;
+  const frame = window.document.createElement("iframe");
+  frame.style.cssText = "position:fixed;inset:0;width:0;height:0;border:0";
+  frame.title = "Impression";
+  frame.src = url;
+  frame.addEventListener("load", () => {
+    frame.contentWindow?.focus();
+    frame.contentWindow?.print();
+    // Sans cela le clavier resterait dans le cadre : Échap ne fermerait plus le lecteur.
+    window.focus();
+    if (focused instanceof HTMLElement) {
+      focused.focus();
+    }
+    setTimeout(() => {
+      frame.remove();
+      URL.revokeObjectURL(url);
+    }, PRINT_CLEANUP_MS);
+  });
+  window.document.body.append(frame);
 };
 
 /** Dessine une page entière, son plus grand côté ramené à `maxSide` pixels. */

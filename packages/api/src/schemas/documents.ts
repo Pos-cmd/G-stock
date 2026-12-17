@@ -5,6 +5,7 @@ import { idSchema } from "./common";
 /** Documents que l'application sait produire. */
 export const GENERATED_DOCUMENT_TYPES = [
   "simulation",
+  "price_list",
   "receipt",
   "receipt_mobile",
   "cost_sheet",

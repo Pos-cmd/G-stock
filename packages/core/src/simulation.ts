@@ -80,6 +80,8 @@ export interface SimulationLineInput extends LandedCostItem {
   productId?: string | null;
   /** Code de l'article chez le fournisseur (devis, étiquette). */
   supplierCode?: string | null;
+  /** Catégorie du produit à créer ; celle d'un produit du catalogue reste la sienne. */
+  category?: string | null;
   pricing: SalePricing;
   /**
    * Perte prévue en % de la quantité achetée (casse, manquants, coupe) : le coût de la ligne se

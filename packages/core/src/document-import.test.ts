@@ -12,6 +12,7 @@ import type { CatalogProduct, ReadDocument, ReadLine } from "./document-import";
 
 const line = (values: Partial<ReadLine> = {}): ReadLine => ({
   catalogName: "",
+  category: "",
   code: "",
   comment: "",
   lineTotal: null,
@@ -50,6 +51,42 @@ const read = (
     },
     catalog,
   );
+
+describe("catégorie proposée", () => {
+  const product = { category: "Robinetterie", id: "p1", reference: "R1", unit: "carton" };
+
+  it("reprend l'écriture du catalogue, et une seule pour les nouvelles", () => {
+    const { lines } = read(
+      [
+        line({ category: "robinetterie ", name: "A" }),
+        line({ category: "douche", name: "B" }),
+        line({ category: "Douche", name: "C" }),
+        line({ name: "D" }),
+      ],
+      [{ ...product, name: "Robinet laiton" }],
+    );
+    expect(lines.map(({ category }) => category)).toEqual([
+      "Robinetterie",
+      "Douche",
+      "Douche",
+      null,
+    ]);
+  });
+
+  it("garde celle du produit reconnu, et n'en propose une que s'il n'en a pas", () => {
+    const { lines } = read(
+      [line({ category: "Douche", code: "R1" }), line({ category: "Douche", code: "R2" })],
+      [
+        { ...product, name: "Robinet laiton" },
+        { ...product, category: null, id: "p2", name: "Pommeau", reference: "R2" },
+      ],
+    );
+    expect(lines.map(({ category, productId }) => [productId, category])).toEqual([
+      ["p1", "Robinetterie"],
+      ["p2", "Douche"],
+    ]);
+  });
+});
 
 describe("lecture d'une ligne", () => {
   it("corrige la base du prix quand le total imprimé la contredit", () => {

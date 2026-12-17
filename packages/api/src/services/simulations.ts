@@ -205,7 +205,7 @@ const resolveProduct = async (
   }
   const created = await createProduct(executor, {
     alertThreshold: 0,
-    category: null,
+    category: line.category?.trim() || null,
     name: line.label,
     notes: null,
     piecesPerUnit: line.piecesPerUnit ?? null,

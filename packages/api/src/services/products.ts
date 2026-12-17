@@ -164,7 +164,6 @@ export const ensureProducts = async (
     const product = await createProduct(executor, {
       ...item,
       alertThreshold: 0,
-      category: null,
       notes: null,
       suggestedSalePriceFcfa: null,
     });
@@ -172,6 +171,27 @@ export const ensureProducts = async (
     created += 1;
   }
   return { created, ids };
+};
+
+/**
+ * Classe les produits encore sans catégorie ; celle que l'utilisateur a choisie ne change jamais.
+ * À appeler dans une transaction.
+ */
+export const fillMissingCategories = async (
+  executor: Executor,
+  items: readonly { id: string; category: string }[],
+): Promise<{ filled: number }> => {
+  let filled = 0;
+  for (const { category, id } of items) {
+    // oxlint-disable-next-line no-await-in-loop -- une seule connexion dans la transaction
+    const updated = await executor
+      .update(products)
+      .set({ category })
+      .where(and(eq(products.id, id), or(isNull(products.category), eq(products.category, ""))))
+      .returning({ id: products.id });
+    filled += updated.length;
+  }
+  return { filled };
 };
 
 export const updateProduct = async (executor: Executor, id: string, input: ProductInput) => {

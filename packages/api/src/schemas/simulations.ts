@@ -24,6 +24,8 @@ export const salePricingSchema = z
   });
 
 export const simulationLineSchema = z.object({
+  /** Catégorie du produit créé si la ligne n'est pas au catalogue. */
+  category: z.string().trim().max(60, "60 caractères maximum").nullish(),
   label: z.string().trim().min(1, "Indiquez le produit").max(120, "120 caractères maximum"),
   /** Perte prévue en % de la quantité achetée : casse, manquants, coupe. */
   lossPercent: z

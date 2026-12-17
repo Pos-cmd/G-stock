@@ -23,6 +23,7 @@ const {
   initial?: Partial<
     Pick<
       ProductInput,
+      | "category"
       | "name"
       | "reference"
       | "unit"

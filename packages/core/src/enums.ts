@@ -116,6 +116,7 @@ export const DOCUMENT_TYPES = [
   "receipt_mobile",
   "cost_sheet",
   "simulation",
+  "price_list",
   "purchase_order",
 ] as const;
 export type DocumentType = (typeof DOCUMENT_TYPES)[number];

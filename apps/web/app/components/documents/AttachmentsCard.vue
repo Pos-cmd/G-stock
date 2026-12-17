@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { AttachmentOwner } from "@G-stock/api/schemas/attachments";
-import { ACCEPTED_FILES, formatFileSize, isInlineViewable } from "@G-stock/core/files";
+import { ACCEPTED_FILES, formatFileSize } from "@G-stock/core/files";
 import { formatDate } from "@G-stock/core/format";
 import { useMutation, useQuery } from "@tanstack/vue-query";
 
@@ -57,6 +57,13 @@ const iconOf = (mimeType: string) => {
   }
   return mimeType === "application/pdf" ? icons.documents : icons.spreadsheet;
 };
+const viewer = useDocumentViewer();
+const show = (row: AttachmentRow) => {
+  const view = attachmentView(row);
+  if (view) {
+    viewer.open(view);
+  }
+};
 const openOnDesktop = async (row: AttachmentRow) => {
   try {
     await desktop.openFile(row.filePath);
@@ -111,7 +118,17 @@ const remove = async () => {
         </div>
         <template v-if="row.exists">
           <UButton
-            v-if="desktop.isDesktop"
+            v-if="attachmentView(row)"
+            color="neutral"
+            variant="ghost"
+            size="sm"
+            :icon="icons.eye"
+            label="Lire"
+            :aria-label="`Lire ${row.fileName}`"
+            @click="show(row)"
+          />
+          <UButton
+            v-else-if="desktop.isDesktop"
             color="neutral"
             variant="ghost"
             size="sm"
@@ -124,11 +141,9 @@ const remove = async () => {
             color="neutral"
             variant="ghost"
             size="sm"
-            :icon="isInlineViewable(row.mimeType) ? icons.eye : icons.download"
-            :label="isInlineViewable(row.mimeType) ? 'Ouvrir' : 'Télécharger'"
+            :icon="icons.download"
+            label="Télécharger"
             :href="`/api/fichiers/${row.id}`"
-            target="_blank"
-            rel="noopener"
             external
           />
         </template>

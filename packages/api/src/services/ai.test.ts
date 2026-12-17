@@ -79,6 +79,7 @@ const fakeModel = (
 
 const readLine = (values: Record<string, unknown> = {}) => ({
   catalogName: "",
+  category: "plomberie",
   code: "K-102",
   comment: "",
   lineTotal: 720,
@@ -192,7 +193,7 @@ describe("lecture de documents", () => {
   it("envoie textes, images et catalogue, et rend des lignes vérifiées", async () => {
     await createProduct(db, {
       alertThreshold: 0,
-      category: null,
+      category: "Plomberie",
       name: "Seau 10 L",
       notes: null,
       reference: null,
@@ -210,6 +211,8 @@ describe("lecture de documents", () => {
     });
     // 20 × 24 × 1,5 = 720 : le total imprimé montre que le prix est celui d'une pièce.
     expect(imported.lines[0]).toMatchObject({
+      // L'écriture du catalogue l'emporte sur celle de l'IA.
+      category: "Plomberie",
       name: "Robinet mélangeur chromé",
       nameSource: "photo",
       pricingBasis: "piece",
@@ -224,6 +227,7 @@ describe("lecture de documents", () => {
     const sentText = JSON.stringify(content.filter((part) => part.type === "text"));
     expect(sentText).toContain("K-102 20 CTN");
     expect(sentText).toContain("Seau 10 L");
+    expect(sentText).toContain("- Plomberie (ex. Seau 10 L)");
     expect(sentText).toContain("Prix à la pièce");
   });
 

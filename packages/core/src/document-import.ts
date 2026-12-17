@@ -45,6 +45,8 @@ export interface ReadLine {
   name: string;
   nameSource: ImportNameSource;
   catalogName: string;
+  /** Catégorie proposée, de préférence parmi celles du catalogue. */
+  category: string;
   qty: number | null;
   unit: string;
   unitPrice: number | null;
@@ -91,6 +93,7 @@ export interface CatalogProduct {
   id: string;
   name: string;
   reference: string | null;
+  category: string | null;
   unit: string;
 }
 
@@ -121,6 +124,8 @@ export interface ImportedLine {
   printedName: string | null;
   name: string;
   nameSource: ImportNameSource;
+  /** Catégorie du produit, ou celle proposée s'il n'en a pas. */
+  category: string | null;
   /** Produit du catalogue proposé ; à confirmer par l'utilisateur. */
   productId: string | null;
   qty: number | null;
@@ -162,6 +167,7 @@ const KG_PER_TON = 1000;
 const MAX_NAME_LENGTH = 120;
 const MAX_CODE_LENGTH = 60;
 const MAX_UNIT_LENGTH = 30;
+const MAX_CATEGORY_LENGTH = 60;
 const MAX_FEE_LABEL_LENGTH = 80;
 const MAX_NOTE_LENGTH = 300;
 const DEFAULT_UNIT = "unité";
@@ -260,7 +266,13 @@ const normalizeCode = (code: string): string => code.replaceAll(WHITESPACE, "").
  */
 export const withCatalogProduct = <T extends ImportedLine>(line: T, product: CatalogProduct): T => {
   const { asRead } = line;
-  const linked = { ...line, name: product.name, productId: product.id, unit: product.unit };
+  const linked = {
+    ...line,
+    category: product.category || line.category,
+    name: product.name,
+    productId: product.id,
+    unit: product.unit,
+  };
   const pieces = asRead.piecesPerUnit;
   const countsPieces = isSingleUnit(product.unit) && !isSingleUnit(asRead.unit);
   if (!countsPieces || !pieces || !asRead.qty || asRead.pricingBasis === "weight") {
@@ -383,6 +395,30 @@ const withDistinctNames = (lines: readonly ImportedLine[]): ImportedLine[] => {
   });
 };
 
+/**
+ * Une seule écriture par catégorie : « robinetterie » et « Robinetterie » n'en font qu'une, dans
+ * l'écriture du catalogue si elle y est déjà.
+ */
+const createCategoryReader = (catalog: readonly CatalogProduct[]) => {
+  const spellings = new Map(
+    catalog.flatMap(({ category }) => (category ? [[normalizeLabel(category), category]] : [])),
+  );
+  return (value: string): string | null => {
+    const category = text(value, MAX_CATEGORY_LENGTH);
+    if (!category) {
+      return null;
+    }
+    const key = normalizeLabel(category);
+    const known = spellings.get(key);
+    if (known) {
+      return known;
+    }
+    const spelling = category.charAt(0).toUpperCase() + category.slice(1);
+    spellings.set(key, spelling);
+    return spelling;
+  };
+};
+
 const PHOTO_BOX_SCALE = 1000;
 const MIN_PHOTO_BOX_SIDE = 25;
 
@@ -404,7 +440,11 @@ const toPhotoBox = (box: PhotoBox | null): PhotoBox | null => {
   return isUsable ? clamped : null;
 };
 
-const importLine = (line: ReadLine, match: CatalogMatch | null): ImportedLine => {
+const importLine = (
+  line: ReadLine,
+  match: CatalogMatch | null,
+  category: string | null,
+): ImportedLine => {
   const weightKg = positive(line.weightKg);
   const printedTotal = positive(line.lineTotal);
   const supplierCode = text(line.code, MAX_CODE_LENGTH);
@@ -425,6 +465,7 @@ const importLine = (line: ReadLine, match: CatalogMatch | null): ImportedLine =>
   const imported: ImportedLine = {
     ...asRead,
     asRead,
+    category,
     comment: text(line.comment, MAX_NOTE_LENGTH),
     match,
     name,
@@ -448,6 +489,7 @@ export const toImportedDocument = (
   catalog: readonly CatalogProduct[],
 ): ImportedDocument => {
   const currency = document.currency === "unknown" ? null : document.currency;
+  const readCategory = createCategoryReader(catalog);
   const matches = withoutDoubtfulMatches(
     document.lines,
     document.lines.map(createMatcher(catalog)),
@@ -463,7 +505,9 @@ export const toImportedDocument = (
     }),
     freightCbm: positive(document.totalCbm),
     lines: withDistinctNames(
-      document.lines.map((line, index) => importLine(line, matches[index] ?? null)),
+      document.lines.map((line, index) =>
+        importLine(line, matches[index] ?? null, readCategory(line.category)),
+      ),
     ),
     printedGoodsTotal: positive(document.goodsTotal),
     remarks: document.remarks.flatMap((remark) => text(remark, MAX_NOTE_LENGTH) ?? []),

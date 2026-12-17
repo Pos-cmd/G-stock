@@ -114,6 +114,24 @@ const keepSeparate = (line: ReviewLine) => {
   Object.assign(line, withoutCatalogProduct(line, name), { decided: true });
 };
 
+// Catégorie : celle d'un produit déjà classé ne se change que sur sa fiche.
+const classified = computed(
+  () => new Set(products.filter((product) => product.category).map((product) => product.id)),
+);
+const hasOwnCategory = (line: ReviewLine) =>
+  line.productId !== null && classified.value.has(line.productId);
+const knownCategories = computed(
+  () => new Set(products.flatMap((product) => product.category ?? [])),
+);
+const categoryItems = computed(() =>
+  [
+    ...new Set([
+      ...knownCategories.value,
+      ...lines.value.flatMap((line) => line.category?.trim() || []),
+    ]),
+  ].toSorted((a, b) => a.localeCompare(b, "fr")),
+);
+
 const includedLines = computed(() => lines.value.filter((line) => line.included));
 const matchedCount = computed(() => includedLines.value.filter((line) => line.match).length);
 const newCount = computed(
@@ -289,6 +307,30 @@ const supplier = computed(() =>
                       class="w-full min-w-56"
                       @update:model-value="onNameChange(line)"
                     />
+                    <div class="mt-1 flex items-center gap-2 text-xs">
+                      <span class="text-muted shrink-0">Catégorie</span>
+                      <span v-if="hasOwnCategory(line)" class="text-highlighted">
+                        {{ line.category }}
+                      </span>
+                      <template v-else>
+                        <UInputMenu
+                          :model-value="line.category ?? ''"
+                          mode="autocomplete"
+                          size="xs"
+                          :items="categoryItems"
+                          placeholder="À classer"
+                          :aria-label="`Catégorie, ligne ${index + 1}`"
+                          class="w-44"
+                          @update:model-value="line.category = $event || null"
+                        />
+                        <span
+                          v-if="line.category && !knownCategories.has(line.category)"
+                          class="text-info"
+                        >
+                          nouvelle
+                        </span>
+                      </template>
+                    </div>
                     <p class="mt-1 flex flex-wrap gap-x-2 text-xs">
                       <span v-if="line.productId" class="text-success">
                         Produit du catalogue

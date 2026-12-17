@@ -1,6 +1,7 @@
 import { protectedProcedure } from "../index";
 import { byIdSchema } from "../schemas/common";
 import {
+  productCategoriesImportSchema,
   productImportSchema,
   productInputSchema,
   productListSchema,
@@ -16,6 +17,7 @@ import {
 import {
   createProduct,
   ensureProducts,
+  fillMissingCategories,
   getProduct,
   listCategories,
   listProducts,
@@ -47,6 +49,13 @@ export const productsRouter = {
     .input(productImportSchema)
     .handler(({ context, input }) =>
       context.db.transaction((tx) => ensureProducts(tx, input.items)),
+    ),
+
+  /** Catégories proposées à l'import, pour les produits qui n'en ont pas encore. */
+  fillMissingCategories: protectedProcedure
+    .input(productCategoriesImportSchema)
+    .handler(({ context, input }) =>
+      context.db.transaction((tx) => fillMissingCategories(tx, input.items)),
     ),
 
   get: protectedProcedure

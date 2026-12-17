@@ -87,6 +87,7 @@ const actionIcons = {
   filter: "i-tabler-filter",
   moreActions: "i-tabler-dots-vertical",
   pdf: "i-tabler-file-download",
+  print: "i-tabler-printer",
   pin: "i-tabler-pin",
   productAdd: "i-tabler-square-rounded-plus",
   save: "i-tabler-device-floppy",

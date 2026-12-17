@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DocumentViewer from "~/components/documents/DocumentViewer.vue";
 import AppSearch from "~/components/layout/AppSearch.vue";
 import AppTour from "~/components/layout/AppTour.vue";
 import CreateDialogs from "~/components/layout/CreateDialogs.vue";
@@ -104,6 +105,7 @@ const companyName = computed(() => settingsStore.settings?.companyName || undefi
 
     <AppSearch />
     <CreateDialogs />
+    <DocumentViewer />
     <AppTour />
     <DesktopBridge v-if="isDesktop" />
   </UDashboardGroup>

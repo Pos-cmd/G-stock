@@ -27,7 +27,7 @@ const data = computed(() => simulation.data.value);
 useHead({ title: () => data.value?.name ?? "Simulation" });
 
 const editor = useTemplateRef<InstanceType<typeof SimulationEditor>>("editor");
-const { generate, generating } = useGenerateDocument();
+const { generate, generating, generatingType } = useGenerateDocument();
 const dirty = ref(false);
 const convertOpen = ref(false);
 
@@ -97,9 +97,20 @@ const moreActions = computed<DropdownMenuItem[][]>(() => [
             variant="outline"
             :icon="icons.pdf"
             label="PDF"
-            :disabled="dirty || !data"
-            :loading="generating"
+            :disabled="dirty || !data || generating"
+            :loading="generatingType === 'simulation'"
             @click="generate('simulation', simulationId)"
+          />
+        </UTooltip>
+        <UTooltip :text="dirty ? SAVE_FIRST_HINT : 'Photos et prix de vente, sans coût ni marge'">
+          <UButton
+            color="neutral"
+            variant="outline"
+            :icon="icons.price"
+            label="Liste de prix"
+            :disabled="dirty || !data || generating"
+            :loading="generatingType === 'price_list'"
+            @click="generate('price_list', simulationId)"
           />
         </UTooltip>
         <UButton

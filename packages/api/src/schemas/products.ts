@@ -32,6 +32,7 @@ export const productImportSchema = z.object({
   items: z
     .array(
       productInputSchema.pick({
+        category: true,
         name: true,
         piecesPerUnit: true,
         reference: true,
@@ -50,6 +51,19 @@ const productPhotoSchema = z
   .mime([...PRODUCT_PHOTO_TYPES], "Photo non prise en charge : PNG, JPG ou WebP");
 
 export const productPhotoInputSchema = z.object({ id: idSchema, photo: productPhotoSchema });
+
+/** Catégories proposées à l'import ; un produit qui a déjà la sienne la garde. */
+export const productCategoriesImportSchema = z.object({
+  items: z
+    .array(
+      z.object({
+        category: z.string().trim().min(1).max(60, "60 caractères maximum"),
+        id: idSchema,
+      }),
+    )
+    .min(1)
+    .max(200, "200 articles maximum"),
+});
 
 /** Photos tirées d'un document importé ; un produit qui a déjà la sienne la garde. */
 export const productPhotosImportSchema = z.object({

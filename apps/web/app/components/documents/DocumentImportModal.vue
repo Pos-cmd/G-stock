@@ -273,6 +273,7 @@ const createMissingProducts = async (documentCurrency: PurchaseCurrency) => {
   }
   const { created, ids } = await $orpc.products.ensure.call({
     items: missing.map((line) => ({
+      category: line.category,
       name: line.name,
       piecesPerUnit: isPackSize(line.piecesPerUnit) ? line.piecesPerUnit : null,
       reference: line.supplierCode,
@@ -290,6 +291,22 @@ const createMissingProducts = async (documentCurrency: PurchaseCurrency) => {
   await invalidateStock();
   if (created > 0) {
     notify.success(`${plural(created, "produit")} ajouté${created > 1 ? "s" : ""} au catalogue`);
+  }
+};
+
+/** Les produits déjà au catalogue mais sans catégorie reçoivent celle retenue à la relecture. */
+const fillCategories = async () => {
+  const unclassified = new Set(
+    (products.data.value ?? []).filter((product) => !product.category).map(({ id }) => id),
+  );
+  const items = includedLines.value.flatMap(({ category, productId }) =>
+    productId && unclassified.has(productId) && category?.trim()
+      ? [{ category: category.trim(), id: productId }]
+      : [],
+  );
+  if (items.length > 0) {
+    await $orpc.products.fillMissingCategories.call({ items });
+    await invalidateStock();
   }
 };
 
@@ -322,6 +339,7 @@ const apply = async () => {
   applying.value = true;
   try {
     const accepted = includedLines.value;
+    await fillCategories();
     await createMissingProducts(currency.value);
     await savePhotos();
     emit("apply", {

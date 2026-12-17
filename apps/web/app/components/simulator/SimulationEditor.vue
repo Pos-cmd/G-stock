@@ -72,6 +72,8 @@ interface LineState {
   productId: string | null;
   /** Code de l'article chez le fournisseur. */
   supplierCode: string | null;
+  /** Catégorie du produit à créer, proposée à l'import. */
+  category: string | null;
   qty: number;
   /** Dans la devise de la simulation. */
   unitPrice: number;
@@ -115,6 +117,7 @@ const defaultPricing = (): SalePricing => ({ mode: "markup", value: DEFAULT_MARK
 const globalPricing = reactive<SalePricing>(defaultPricing());
 const newLine = (): LineState =>
   withKey({
+    category: null,
     label: "",
     lossPercent: null,
     piecesPerUnit: null,
@@ -161,6 +164,7 @@ const stateFrom = (source: SimulationDetail): SimulationState => ({
     lines: source.data.lines.map((line) =>
       withKey({
         ...line,
+        category: line.category ?? null,
         lossPercent: line.lossPercent ?? null,
         piecesPerUnit: line.piecesPerUnit ?? null,
         pricing: { ...line.pricing },
@@ -270,6 +274,7 @@ const onBasisChange = (line: LineState) => {
 // Création rapide : un produit absent du catalogue se crée sans quitter la simulation.
 const productModalOpen = ref(false);
 const productInitial = ref<{
+  category?: string;
   name?: string;
   reference?: string;
   unit?: string;
@@ -282,6 +287,7 @@ const createProductFor = (line?: LineState) => {
   creatingLineKey.value = line?.key ?? null;
   productInitial.value = line
     ? {
+        category: line.category ?? "",
         name: line.label.trim(),
         piecesPerUnit: line.piecesPerUnit || null,
         reference: line.supplierCode ?? "",
@@ -501,6 +507,7 @@ const applyImport = (result: DocumentImport) => {
   const added = result.lines.map((line) => {
     const created = {
       ...newLine(),
+      category: line.category,
       label: line.name,
       piecesPerUnit: line.piecesPerUnit,
       pricingBasis: line.pricingBasis,

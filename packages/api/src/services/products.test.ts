@@ -2,7 +2,13 @@ import type { Database } from "@G-stock/db";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { useTestDatabase } from "../testing/database";
-import { createProduct, ensureProducts, listProducts, setProductArchived } from "./products";
+import {
+  createProduct,
+  ensureProducts,
+  fillMissingCategories,
+  listProducts,
+  setProductArchived,
+} from "./products";
 
 let db: Database;
 const getDb = useTestDatabase();
@@ -10,7 +16,8 @@ beforeEach(() => {
   db = getDb();
 });
 
-const item = (name: string) => ({
+const item = (name: string, category: string | null = null) => ({
+  category,
   name,
   piecesPerUnit: 24,
   reference: "K-102",
@@ -19,6 +26,21 @@ const item = (name: string) => ({
 });
 
 describe("produits d'un document importé", () => {
+  it("crée avec la catégorie proposée, et ne remplace jamais celle d'un produit", async () => {
+    const { ids } = await ensureProducts(db, [item("Robinet", "Robinetterie"), item("Seau")]);
+    const [robinet = "", seau = ""] = ids;
+    const { filled } = await fillMissingCategories(db, [
+      { category: "Douche", id: robinet },
+      { category: "Ménage", id: seau },
+    ]);
+    expect(filled).toBe(1);
+    const products = await listProducts(db, { includeArchived: false });
+    expect(products.map(({ category, name }) => [name, category])).toEqual([
+      ["Robinet", "Robinetterie"],
+      ["Seau", "Ménage"],
+    ]);
+  });
+
   it("crée les inconnus, reprend les connus et garde l'ordre", async () => {
     const known = await createProduct(db, {
       alertThreshold: 5,
