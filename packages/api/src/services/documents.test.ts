@@ -7,12 +7,15 @@ import { afterAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { useTestDatabase } from "../testing/database";
 import { createCustomer } from "./customers";
-import { generateDocument, getDocumentFile, listDocuments, safeFileName } from "./documents";
+import { safeFileName } from "../file-names";
+import { generateDocument, getDocumentFile, listDocuments } from "./documents";
+import { priceListDocument, simulationDocument } from "../pdf/documents";
+import { setProductImage } from "./product-images";
 import { createProduct } from "./products";
 import { createPurchaseOrder, getPurchaseOrder } from "./purchases";
 import { addSaleDiscount, createSale } from "./sales";
 import { getSettings, updateSettings } from "./settings";
-import { createSimulation } from "./simulations";
+import { createSimulation, getSimulation } from "./simulations";
 import { createLot } from "./stock";
 
 let db: Database;
@@ -34,6 +37,12 @@ beforeEach(async () => {
 afterAll(() => {
   rmSync(folder, { force: true, recursive: true });
 });
+
+/** Image PNG d'un pixel. */
+const PIXEL = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64",
+);
 
 const isPdf = (filePath: string) => readFileSync(filePath).subarray(0, 5).toString() === "%PDF-";
 
@@ -182,7 +191,7 @@ describe("generateDocument", () => {
             qty: 10,
             trips: 1,
             unit: "rouleau",
-            unitPriceRmb: 50,
+            unitPrice: 50,
             weightTons: null,
           },
         ],
@@ -202,6 +211,55 @@ describe("generateDocument", () => {
 
     const file = await getDocumentFile(db, document.id);
     expect(file.fileName).toBe(`Ete-grillage-test-${simulation.id.slice(-6)}.pdf`);
+  });
+
+  it("produit la liste de prix d'une simulation, photo comprise, sans coût ni nom du fournisseur", async () => {
+    const { product } = await seed();
+    await setProductImage(db, { id: product.id, photo: new File([PIXEL], "photo.png") });
+    const simulation = await createSimulation(db, {
+      data: {
+        currency: "rmb",
+        fees: [],
+        freightAllocation: "equal",
+        freightCbm: 0,
+        freightRatePerCbmFcfa: 0,
+        lines: [
+          {
+            label: "Robinet laiton",
+            piecesPerUnit: 100,
+            pricing: { mode: "markup", value: 50 },
+            pricingBasis: "piece",
+            productId: product.id,
+            qty: 2,
+            supplierCode: "SC-009黑",
+            trips: 1,
+            unit: "carton",
+            unitPrice: 10,
+            weightTons: null,
+          },
+        ],
+        rates: { fcfaPerRmb: 86, fcfaPerUsd: 598, rmbPerUsd: 7.2 },
+      },
+      name: "GEDEYA INTERNATIONAL",
+      notes: null,
+    });
+    const document = await generateDocument(db, {
+      referenceId: simulation.id,
+      type: "price_list",
+    });
+    expect(path.basename(document.filePath)).toBe(`Liste-de-prix-${simulation.id.slice(-6)}.pdf`);
+    expect(isPdf(document.filePath)).toBe(true);
+
+    const detail = await getSimulation(db, simulation.id);
+    const company = { companyAddress: "", companyName: "Yass", companyPhone: "" };
+    const list = JSON.stringify(priceListDocument(detail, company, new Map()));
+    expect(list).toContain("1\u00A0290");
+    expect(list).toContain("129\u00A0000");
+    expect(list).toContain("SC-009");
+    expect(list).not.toContain("黑");
+    expect(list).not.toContain("GEDEYA");
+    expect(list).not.toContain("86\u00A0000");
+    expect(JSON.stringify(simulationDocument(detail, company, new Map()))).toContain("86\u00A0000");
   });
 
   it("signale un document dont le fichier a disparu", async () => {

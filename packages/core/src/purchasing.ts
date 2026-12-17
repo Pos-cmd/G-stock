@@ -1,15 +1,18 @@
-import { purchaseAmountToFcfa, purchaseAmountToUsd, roundFcfa } from "./currency";
+import { hasDirectRmbRate, purchaseAmountToFcfa, purchaseAmountToUsd, roundFcfa } from "./currency";
 import type { ExchangeRates } from "./currency";
 import type { AllocationMethod, FeeCurrency, PricingBasis, PurchaseCurrency } from "./enums";
+import { roundQty } from "./stock";
 
 export interface LandedCostItem {
   /** Quantité qui entre en stock, dans l'unité du produit (cartons, rouleaux…). */
   qty: number;
   /**
-   * Prix fournisseur dans la devise de la commande (RMB ou USD), par unité de stock, ou par tonne
-   * si `pricingBasis` vaut `weight`.
+   * Prix fournisseur dans la devise de la commande (RMB ou USD), par unité de stock, par tonne si
+   * `pricingBasis` vaut `weight`, ou par pièce si elle vaut `piece`.
    */
   unitPrice: number;
+  /** Pièces dans une unité de stock (ex. 12 par carton) : base d'un prix à la pièce. */
+  piecesPerUnit?: number | null;
   /** Nombre de voyages : base de la répartition proportionnelle. */
   trips: number;
   pricingBasis?: PricingBasis;
@@ -58,7 +61,8 @@ export interface LandedCostBreakdown {
   currency: PurchaseCurrency;
   /** Valeur de la marchandise dans la devise de la commande. */
   goodsAmount: number;
-  goodsUsd: number;
+  /** Équivalent en dollars ; null pour du RMB converti au taux direct : le dollar n'intervient pas. */
+  goodsUsd: number | null;
   goodsFcfa: number;
   feesFcfa: number;
   totalFcfa: number;
@@ -87,11 +91,41 @@ export const stockQtyFromWeight = (unit: string, weightTons: number): number | n
   return null;
 };
 
-/** Valeur de la marchandise d'une ligne dans la devise de la commande (à l'unité ou à la tonne). */
-export const lineGoodsAmount = (item: LandedCostItem): number =>
-  item.pricingBasis === "weight"
-    ? (item.weightTons ?? 0) * item.unitPrice
-    : item.qty * item.unitPrice;
+/**
+ * Valeur de la marchandise d'une ligne dans la devise de la commande : à l'unité, à la tonne, ou
+ * à la pièce (prix d'une pièce × pièces par unité × quantité).
+ */
+export const lineGoodsAmount = (item: LandedCostItem): number => {
+  if (item.pricingBasis === "weight") {
+    return (item.weightTons ?? 0) * item.unitPrice;
+  }
+  if (item.pricingBasis === "piece") {
+    return item.qty * (item.piecesPerUnit ?? 0) * item.unitPrice;
+  }
+  return item.qty * item.unitPrice;
+};
+
+/** Prix d'une unité de stock (le carton) quand le prix est donné à la pièce. */
+export const unitPriceOfStockUnit = (item: {
+  pricingBasis?: PricingBasis;
+  unitPrice: number;
+  piecesPerUnit?: number | null;
+}): number | null => {
+  if (item.pricingBasis === "piece") {
+    return item.piecesPerUnit ? item.unitPrice * item.piecesPerUnit : null;
+  }
+  return item.pricingBasis === "weight" ? null : item.unitPrice;
+};
+
+/**
+ * Montant ramené à une pièce (un carton de 24 à 12 000 FCFA : 500 FCFA la pièce). `null` quand
+ * l'unité ne contient pas plusieurs pièces : le prix à l'unité dit déjà tout.
+ */
+export const amountPerPiece = (
+  amountFcfa: number,
+  piecesPerUnit: number | null | undefined,
+): number | null =>
+  piecesPerUnit && piecesPerUnit > 1 ? roundFcfa(amountFcfa / piecesPerUnit) : null;
 
 export const totalGoodsAmount = (items: readonly LandedCostItem[]): number =>
   items.reduce((sum, item) => sum + lineGoodsAmount(item), 0);
@@ -141,6 +175,9 @@ const allocationWeight = (
   if (method === "weight") {
     return Math.max(item.weightTons ?? 0, 0);
   }
+  if (method === "quantity") {
+    return Math.max(item.qty, 0);
+  }
   if (method === "value") {
     return goodsFcfa;
   }
@@ -149,7 +186,7 @@ const allocationWeight = (
 
 /**
  * Prix de revient d'une commande à partir d'une liste de frais : marchandise convertie en FCFA
- * (RMB → USD → FCFA, ou USD → FCFA, à l'unité ou à la tonne), puis chaque frais réparti entre
+ * (taux direct, RMB → USD → FCFA, ou USD → FCFA, à l'unité ou à la tonne), puis chaque frais réparti entre
  * les lignes selon sa propre méthode. Le coût unitaire divise le total de la ligne par la
  * quantité reçue si elle est connue, sinon par la quantité commandée.
  *
@@ -214,11 +251,38 @@ export const computeLandedCostsFromFees = (input: {
     feesFcfa,
     goodsAmount,
     goodsFcfa,
-    goodsUsd: purchaseAmountToUsd(goodsAmount, input.currency, input.rates),
+    goodsUsd:
+      input.currency === "rmb" && hasDirectRmbRate(input.rates)
+        ? null
+        : purchaseAmountToUsd(goodsAmount, input.currency, input.rates),
     lines,
     totalFcfa: goodsFcfa + feesFcfa,
     totalWeightTons: input.items.reduce((sum, item) => sum + (item.weightTons ?? 0), 0),
   };
+};
+
+export interface LineLoss {
+  /** Quantité achetée qui n'entre pas en stock (manquant, casse, perte). */
+  lostQty: number;
+  /** Ce que coûte cette quantité perdue : elle est reportée sur le coût des unités restantes. */
+  lossFcfa: number;
+}
+
+/**
+ * Perte d'une ligne : quantité achetée moins quantité reçue (ou vendable), et sa valeur au prix de
+ * revient avant perte. Cette valeur n'est pas un frais en plus : elle explique pourquoi le coût
+ * unitaire monte, puisque le total de la ligne se répartit sur moins d'unités.
+ */
+export const lineLoss = (
+  qty: number,
+  receivedQty: number | null | undefined,
+  totalFcfa: number,
+): LineLoss => {
+  if (receivedQty === null || receivedQty === undefined || qty <= 0) {
+    return { lossFcfa: 0, lostQty: 0 };
+  }
+  const lostQty = Math.max(roundQty(qty - receivedQty), 0);
+  return { lossFcfa: roundFcfa((totalFcfa * lostQty) / qty), lostQty };
 };
 
 export const computeFeesFcfa = (

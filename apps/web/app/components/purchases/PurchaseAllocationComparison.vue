@@ -14,6 +14,7 @@ export interface ComparisonLine {
   /** Nom du produit, tel qu'affiché. */
   label: string;
   pricingBasis: PricingBasis;
+  piecesPerUnit?: number | null;
   qty: number;
   trips: number;
   unitPrice: number;
@@ -21,7 +22,7 @@ export interface ComparisonLine {
 }
 
 /**
- * Coût de revient de chaque produit selon les quatre méthodes de répartition, à frais constants :
+ * Coût de revient de chaque produit selon chaque méthode de répartition, à frais constants :
  * le total ne bouge pas, seule la part de frais de chaque ligne change.
  * Le calcul utilise la même fonction que le serveur et que la fiche de la commande.
  */
@@ -66,6 +67,7 @@ interface MethodColumn {
 
 const columns = computed<MethodColumn[]>(() => {
   const items = lines.map((line) => ({
+    piecesPerUnit: line.piecesPerUnit ?? null,
     pricingBasis: line.pricingBasis,
     qty: line.qty || 0,
     trips: line.trips || 0,
@@ -216,13 +218,13 @@ const changesSomething = computed(() => {
       v-if="activeLines.length > 0 && feesFcfa > 0"
       class="text-dimmed text-xs"
     >
-      Total des frais identique dans les quatre cas :
+      Total des frais identique dans tous les cas :
       {{ formatFcfa(feesFcfa) }}.
       <template v-if="missingWeight">
         La répartition au poids demande le tonnage de chaque ligne.
       </template>
       <template v-else-if="!changesSomething">
-        Avec ces quantités, les quatre méthodes donnent le même coût.
+        Avec ces quantités, toutes les méthodes donnent le même coût.
       </template>
     </p>
   </div>

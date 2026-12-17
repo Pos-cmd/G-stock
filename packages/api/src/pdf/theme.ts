@@ -313,6 +313,3 @@ export const summaryBox = (
   margin: [0, 14, 0, 0],
   unbreakable: true,
 });
-
-export const notesBlock = (notes: string | null | undefined): Content[] =>
-  notes ? [sectionTitle("Notes"), { color: COLORS.muted, text: pdfText(notes) }] : [];

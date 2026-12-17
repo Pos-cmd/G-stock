@@ -1,6 +1,7 @@
 import { protectedProcedure } from "../index";
 import { byIdSchema } from "../schemas/common";
 import { simulationInputSchema, simulationUpdateSchema } from "../schemas/simulations";
+import { deleteFiles } from "../services/attachments";
 import {
   convertSimulationToOrder,
   createSimulation,
@@ -25,7 +26,7 @@ export const simulationsRouter = {
   duplicate: protectedProcedure
     .input(byIdSchema)
     .handler(({ context, input }) =>
-      duplicateSimulation(context.db, input.id, context.session.user.id),
+      context.db.transaction((tx) => duplicateSimulation(tx, input.id, context.session.user.id)),
     ),
 
   get: protectedProcedure
@@ -34,9 +35,13 @@ export const simulationsRouter = {
 
   list: protectedProcedure.handler(({ context }) => listSimulations(context.db)),
 
-  remove: protectedProcedure
-    .input(byIdSchema)
-    .handler(({ context, input }) => removeSimulation(context.db, input.id)),
+  remove: protectedProcedure.input(byIdSchema).handler(async ({ context, input }) => {
+    const { id, orphanFiles } = await context.db.transaction((tx) =>
+      removeSimulation(tx, input.id),
+    );
+    await deleteFiles(orphanFiles);
+    return { id };
+  }),
 
   update: protectedProcedure
     .input(simulationUpdateSchema)

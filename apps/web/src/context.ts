@@ -1,5 +1,6 @@
 import type { Context as ApiContext } from "@G-stock/api/context";
 
+import { ENV } from "./env.server";
 import { db } from "./services";
 import { auth } from "./services";
 
@@ -11,6 +12,7 @@ export async function createContext({ headers }: CreateContextOptions): Promise<
   const session = await auth.api.getSession({ headers });
   return {
     db,
+    secret: ENV.BETTER_AUTH_SECRET,
     session,
   };
 }

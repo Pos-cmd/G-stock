@@ -1,3 +1,4 @@
+import { roundFcfa } from "./currency";
 import type { StockStatus } from "./enums";
 
 /** Tolérance pour les quantités décimales (kg, mètres…) stockées en REAL. */
@@ -8,6 +9,19 @@ const QTY_DECIMALS_FACTOR = 1000;
 /** Arrondit au millième pour neutraliser les erreurs de virgule flottante. */
 export const roundQty = (qty: number): number =>
   Math.round(qty * QTY_DECIMALS_FACTOR) / QTY_DECIMALS_FACTOR;
+
+/**
+ * Coût unitaire du reste d'un lot quand une perte est reportée sur lui : la valeur du lot ne
+ * change pas, elle se répartit sur moins d'unités. Sans unité restante, le coût ne bouge pas.
+ */
+export const costAfterLoss = (
+  unitCostFcfa: number,
+  qtyRemaining: number,
+  lostQty: number,
+): number => {
+  const left = roundQty(qtyRemaining - lostQty);
+  return left > QTY_EPSILON ? roundFcfa((unitCostFcfa * qtyRemaining) / left) : unitCostFcfa;
+};
 
 export const getStockStatus = (qty: number, alertThreshold: number): StockStatus => {
   if (qty <= QTY_EPSILON) {

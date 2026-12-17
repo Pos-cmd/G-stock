@@ -12,6 +12,9 @@ const decimalFormatter = new Intl.NumberFormat(LOCALE, {
 const qtyFormatter = new Intl.NumberFormat(LOCALE, {
   maximumFractionDigits: 3,
 });
+const rateFormatter = new Intl.NumberFormat(LOCALE, {
+  maximumFractionDigits: 4,
+});
 const dateFormatter = new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium" });
 const dateTimeFormatter = new Intl.DateTimeFormat(LOCALE, {
   dateStyle: "medium",
@@ -34,15 +37,36 @@ const CURRENCY_FORMATTERS = {
 export const formatCurrency = (amount: number, currency: FeeCurrency): string =>
   CURRENCY_FORMATTERS[currency](amount);
 
-/** Taux figés d'une commande, dans le sens de la conversion de sa devise vers le FCFA. */
+const unitPriceFormatter = new Intl.NumberFormat(LOCALE, {
+  maximumFractionDigits: 4,
+  minimumFractionDigits: 2,
+});
+const CURRENCY_SYMBOLS = { rmb: "RMB", usd: "$" } as const satisfies Record<
+  PurchaseCurrency,
+  string
+>;
+
+/** Prix fournisseur d'une unité ou d'une pièce : jusqu'à 4 décimales (« 0,085 $ »). */
+export const formatSupplierPrice = (price: number, currency: PurchaseCurrency): string =>
+  `${unitPriceFormatter.format(price)} ${CURRENCY_SYMBOLS[currency]}`;
+
+/** Taux de change, jusqu'à 4 décimales (« 7,2 », « 83,06 »). */
+export const formatExchangeRate = (rate: number): string => rateFormatter.format(rate);
+
+/** Taux figés d'une commande ou d'une simulation, dans le sens de la conversion de sa devise vers le FCFA. */
 export const formatOrderRates = (order: {
   currency: PurchaseCurrency;
   rmbPerUsd: number;
   fcfaPerUsd: number;
-}): string =>
-  order.currency === "usd"
-    ? `1 $ = ${order.fcfaPerUsd} FCFA`
-    : `${order.rmbPerUsd} RMB = 1 $ = ${order.fcfaPerUsd} FCFA`;
+  fcfaPerRmb?: number | null;
+}): string => {
+  if (order.currency === "usd") {
+    return `1 $ = ${formatExchangeRate(order.fcfaPerUsd)} FCFA`;
+  }
+  return order.fcfaPerRmb
+    ? `1 RMB = ${formatExchangeRate(order.fcfaPerRmb)} FCFA`
+    : `${formatExchangeRate(order.rmbPerUsd)} RMB = 1 $ = ${formatExchangeRate(order.fcfaPerUsd)} FCFA`;
+};
 
 export const formatQty = (qty: number, unit?: string | null): string => {
   const formatted = qtyFormatter.format(qty);

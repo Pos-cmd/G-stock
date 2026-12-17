@@ -121,7 +121,7 @@ describe("getComparison", () => {
             qty: 800,
             trips: 1,
             unit: "carton",
-            unitPriceRmb: 4450,
+            unitPrice: 4450,
             weightTons: 8,
           },
           {
@@ -133,7 +133,7 @@ describe("getComparison", () => {
             qty: 80,
             trips: 1,
             unit: "carton",
-            unitPriceRmb: 5100,
+            unitPrice: 5100,
             weightTons: 2,
           },
           {
@@ -144,7 +144,7 @@ describe("getComparison", () => {
             qty: 100,
             trips: 1,
             unit: "rouleau",
-            unitPriceRmb: 50,
+            unitPrice: 50,
             weightTons: 1,
           },
         ],

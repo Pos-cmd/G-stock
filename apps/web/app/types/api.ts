@@ -25,5 +25,6 @@ export type CashbookEntry = Cashbook["entries"][number];
 export type CashbookPeriod = Cashbook["periods"][number];
 export type SimulationRow = Outputs["simulations"]["list"][number];
 export type SimulationDetail = Outputs["simulations"]["get"];
+export type AttachmentRow = Outputs["attachments"]["list"][number];
 export type DocumentRow = Outputs["documents"]["list"][number];
 export type ComparisonData = Outputs["comparison"]["get"];

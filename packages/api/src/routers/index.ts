@@ -1,5 +1,7 @@
 import type { RouterClient } from "@orpc/server";
 
+import { aiRouter } from "./ai";
+import { attachmentsRouter } from "./attachments";
 import { backupsRouter } from "./backups";
 import { comparisonRouter } from "./comparison";
 import { customersRouter } from "./customers";
@@ -13,6 +15,8 @@ import { stockRouter } from "./stock";
 import { suppliersRouter } from "./suppliers";
 
 export const appRouter = {
+  ai: aiRouter,
+  attachments: attachmentsRouter,
   backups: backupsRouter,
   comparison: comparisonRouter,
   customers: customersRouter,

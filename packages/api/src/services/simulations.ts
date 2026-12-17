@@ -1,4 +1,6 @@
+import { unitPriceOfStockUnit } from "@G-stock/core/purchasing";
 import { computeSimulation } from "@G-stock/core/simulation";
+import type { SimulationInput, SimulationLineInput } from "@G-stock/core/simulation";
 import type { Executor } from "@G-stock/db";
 import { products } from "@G-stock/db/schema/catalog";
 import { purchaseOrders } from "@G-stock/db/schema/purchasing";
@@ -7,17 +9,43 @@ import { ORPCError } from "@orpc/server";
 import { desc, eq, inArray, sql } from "drizzle-orm";
 
 import type { SimulationSaveInput } from "../schemas/simulations";
+import {
+  copySimulationAttachments,
+  detachFromSimulation,
+  linkSimulationAttachments,
+} from "./attachments";
 import { createProduct } from "./products";
 import { createPurchaseOrder } from "./purchases";
 
 type SimulationRow = typeof simulations.$inferSelect;
+
+/** Les simulations enregistrées avant les devis en dollars n'ont qu'un prix en RMB par ligne. */
+type StoredLine = Omit<SimulationLineInput, "unitPrice"> & {
+  unitPrice?: number;
+  unitPriceRmb?: number;
+};
+
+/** Remet une simulation enregistrée au format actuel : devise, et prix dans cette devise. */
+export const upgradeSimulationData = (data: SimulationInput): SimulationInput => ({
+  ...data,
+  currency: data.currency ?? "rmb",
+  lines: (data.lines as readonly StoredLine[]).map(({ unitPriceRmb, ...line }) => ({
+    ...line,
+    unitPrice: line.unitPrice ?? unitPriceRmb ?? 0,
+  })),
+});
+
+const upgraded = (row: SimulationRow): SimulationRow => ({
+  ...row,
+  data: upgradeSimulationData(row.data),
+});
 
 const getRow = async (executor: Executor, id: string): Promise<SimulationRow> => {
   const [row] = await executor.select().from(simulations).where(eq(simulations.id, id));
   if (!row) {
     throw new ORPCError("NOT_FOUND", { message: "Simulation introuvable" });
   }
-  return row;
+  return upgraded(row);
 };
 
 const orderReferences = async (executor: Executor, rows: readonly SimulationRow[]) => {
@@ -33,10 +61,11 @@ const orderReferences = async (executor: Executor, rows: readonly SimulationRow[
 };
 
 export const listSimulations = async (executor: Executor) => {
-  const rows = await executor
+  const stored = await executor
     .select()
     .from(simulations)
     .orderBy(desc(simulations.updatedAt), desc(simulations.id));
+  const rows = stored.map(upgraded);
   const references = await orderReferences(executor, rows);
   return rows.map(({ data, ...row }) => {
     const result = computeSimulation(data);
@@ -91,6 +120,7 @@ export const updateSimulation = async (
   return updated;
 };
 
+/** Copie une simulation, fichiers joints compris. À appeler dans une transaction. */
 export const duplicateSimulation = async (
   executor: Executor,
   id: string,
@@ -109,23 +139,52 @@ export const duplicateSimulation = async (
   if (!copy) {
     throw new Error("La copie de la simulation n'a renvoyé aucune ligne");
   }
+  await copySimulationAttachments(executor, source.id, copy.id);
   return copy;
 };
 
+/**
+ * Supprime une simulation. Ses fichiers restent sur la commande qui en est née ; les autres sont
+ * détachés, et leurs chemins rendus pour être effacés une fois la transaction validée.
+ */
 export const removeSimulation = async (executor: Executor, id: string) => {
   await getRow(executor, id);
+  const orphanFiles = await detachFromSimulation(executor, id);
   await executor.delete(simulations).where(eq(simulations.id, id));
-  return { id };
+  return { id, orphanFiles };
+};
+
+type CatalogPrice = Pick<typeof products.$inferSelect, "id" | "suggestedSalePriceFcfa" | "unit">;
+
+/** Un produit créé dès l'import n'a pas encore de prix : il prend le prix simulé, jamais l'inverse. */
+const fillSuggestedPrice = async (
+  executor: Executor,
+  product: CatalogPrice,
+  unit: string,
+  salePriceFcfa: number | undefined,
+): Promise<void> => {
+  if (product.suggestedSalePriceFcfa === null && product.unit === unit && salePriceFcfa) {
+    await executor
+      .update(products)
+      .set({ suggestedSalePriceFcfa: salePriceFcfa })
+      .where(eq(products.id, product.id));
+  }
 };
 
 const resolveProduct = async (
   executor: Executor,
   line: SimulationRow["data"]["lines"][number],
   salePriceFcfa: number | undefined,
+  currency: SimulationInput["currency"],
 ): Promise<{ id: string; created: boolean }> => {
+  const columns = {
+    id: products.id,
+    suggestedSalePriceFcfa: products.suggestedSalePriceFcfa,
+    unit: products.unit,
+  };
   if (line.productId) {
     const [product] = await executor
-      .select({ id: products.id })
+      .select(columns)
       .from(products)
       .where(eq(products.id, line.productId));
     if (!product) {
@@ -133,22 +192,26 @@ const resolveProduct = async (
         message: `Produit introuvable pour « ${line.label} »`,
       });
     }
+    await fillSuggestedPrice(executor, product, line.unit, salePriceFcfa);
     return { created: false, id: product.id };
   }
   const [existing] = await executor
-    .select({ id: products.id })
+    .select(columns)
     .from(products)
     .where(sql`lower(${products.name}) = lower(${line.label})`);
   if (existing) {
+    await fillSuggestedPrice(executor, existing, line.unit, salePriceFcfa);
     return { created: false, id: existing.id };
   }
   const created = await createProduct(executor, {
     alertThreshold: 0,
-    category: null,
+    category: line.category?.trim() || null,
     name: line.label,
     notes: null,
-    reference: null,
-    referencePriceRmb: line.pricingBasis === "weight" ? null : line.unitPriceRmb,
+    piecesPerUnit: line.piecesPerUnit ?? null,
+    reference: line.supplierCode?.trim() || null,
+    // Le prix de référence d'un produit est en RMB : un devis en dollars ne le renseigne pas.
+    referencePriceRmb: currency === "rmb" ? unitPriceOfStockUnit(line) : null,
     suggestedSalePriceFcfa: salePriceFcfa ?? null,
     unit: line.unit,
   });
@@ -158,7 +221,7 @@ const resolveProduct = async (
 /**
  * Transforme une simulation en commande fournisseur (brouillon). Une ligne sans produit est
  * rattachée au produit de même nom, ou crée ce produit avec le prix de vente simulé comme prix
- * conseillé. Les frais libres deviennent des « autres frais » de l'estimation.
+ * conseillé ; un produit existant sans prix conseillé prend aussi ce prix. Les frais libres deviennent des « autres frais » de l'estimation.
  * À appeler dans une transaction.
  */
 export const convertSimulationToOrder = async (executor: Executor, id: string) => {
@@ -176,7 +239,12 @@ export const convertSimulationToOrder = async (executor: Executor, id: string) =
   for (const [index, line] of data.lines.entries()) {
     // Séquentiel : deux lignes du même libellé doivent retrouver le même produit.
     // oxlint-disable-next-line no-await-in-loop
-    const productId = await resolveProduct(executor, line, result.lines[index]?.salePriceFcfa);
+    const productId = await resolveProduct(
+      executor,
+      line,
+      result.lines[index]?.salePriceFcfa,
+      data.currency,
+    );
     if (productId.created) {
       createdProducts.push(line.label);
     }
@@ -185,16 +253,18 @@ export const convertSimulationToOrder = async (executor: Executor, id: string) =
 
   const order = await createPurchaseOrder(executor, {
     allocationMethod: data.freightAllocation,
-    currency: "rmb",
+    currency: data.currency,
+    fcfaPerRmb: data.rates.fcfaPerRmb ?? null,
     fcfaPerUsd: data.rates.fcfaPerUsd,
     freightCbm: data.freightCbm,
     freightRatePerCbmFcfa: data.freightRatePerCbmFcfa,
     items: data.lines.map((line, index) => ({
+      piecesPerUnit: line.piecesPerUnit ?? null,
       pricingBasis: line.pricingBasis ?? "unit",
       productId: productIds[index] ?? "",
       qty: line.qty,
       trips: line.trips,
-      unitPrice: line.unitPriceRmb,
+      unitPrice: line.unitPrice,
       weightTons: line.weightTons ?? null,
     })),
     localTransportFcfa: 0,
@@ -208,6 +278,8 @@ export const convertSimulationToOrder = async (executor: Executor, id: string) =
     .update(simulations)
     .set({ purchaseOrderId: order.id })
     .where(eq(simulations.id, simulation.id));
+  // Le devis du fournisseur suit la commande.
+  await linkSimulationAttachments(executor, simulation.id, order.id);
 
   return { createdProducts, orderId: order.id, reference: order.reference };
 };

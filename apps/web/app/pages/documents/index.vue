@@ -18,7 +18,10 @@ const settingsStore = useSettingsStore();
 const notify = useNotify();
 const desktop = useDesktop();
 
-/** Application de bureau : le PDF s'ouvre dans le lecteur du PC, le dossier dans l'Explorateur. */
+const viewer = useDocumentViewer();
+const show = (document: DocumentRow) => viewer.open(generatedDocumentView(document));
+
+/** Application de bureau : le dossier s'ouvre dans l'Explorateur. */
 const runOnDesktop = async (action: () => Promise<unknown>, failure: string) => {
   try {
     await action();
@@ -26,8 +29,6 @@ const runOnDesktop = async (action: () => Promise<unknown>, failure: string) => 
     notify.error(failure, error);
   }
 };
-const openDocument = (filePath: string) =>
-  runOnDesktop(() => desktop.openFile(filePath), "Ouverture impossible");
 const revealDocument = (filePath: string) =>
   runOnDesktop(() => desktop.revealFile(filePath), "Dossier introuvable");
 const openDocumentsFolder = (folder: string) =>
@@ -39,6 +40,7 @@ onMounted(async () => {
 
 const TYPE_LABELS: Record<GeneratedDocumentType, { label: string; icon: string }> = {
   cost_sheet: { icon: icons.purchases, label: "Fiche de commande" },
+  price_list: { icon: icons.price, label: "Liste de prix" },
   receipt: { icon: icons.sale, label: "Reçu de vente" },
   receipt_mobile: { icon: icons.receiptMobile, label: "Reçu téléphone" },
   simulation: { icon: icons.simulations, label: "Simulation" },
@@ -115,22 +117,13 @@ const columns: TableColumn<DocumentRow>[] = [
     >
       <template #title-cell="{ row }">
         <button
-          v-if="row.original.exists && desktop.isDesktop"
+          v-if="row.original.exists"
           type="button"
           class="text-highlighted text-left font-medium hover:underline"
-          @click="openDocument(row.original.filePath)"
+          @click="show(row.original)"
         >
           {{ row.original.title }}
         </button>
-        <a
-          v-else-if="row.original.exists"
-          :href="`/api/documents/${row.original.id}`"
-          target="_blank"
-          rel="noopener"
-          class="text-highlighted font-medium hover:underline"
-        >
-          {{ row.original.title }}
-        </a>
         <span v-else class="text-dimmed line-through">{{ row.original.title }}</span>
         <p v-if="sourceLink(row.original)" class="text-xs">
           <NuxtLink :to="sourceLink(row.original) ?? '/'" class="text-primary hover:underline">
@@ -165,33 +158,24 @@ const columns: TableColumn<DocumentRow>[] = [
         </p>
       </template>
       <template #actions-cell="{ row }">
-        <div v-if="row.original.exists && desktop.isDesktop" class="flex justify-end gap-1">
+        <div v-if="row.original.exists" class="flex justify-end gap-1">
           <UButton
             color="neutral"
             variant="ghost"
-            :icon="icons.external"
-            :aria-label="`Ouvrir ${row.original.title}`"
-            @click="openDocument(row.original.filePath)"
+            :icon="icons.eye"
+            :aria-label="`Lire ${row.original.title}`"
+            @click="show(row.original)"
           />
           <UButton
+            v-if="desktop.isDesktop"
             color="neutral"
             variant="ghost"
             :icon="icons.folderOpen"
             :aria-label="`Afficher ${row.original.title} dans son dossier`"
             @click="revealDocument(row.original.filePath)"
           />
-        </div>
-        <div v-else-if="row.original.exists" class="flex justify-end gap-1">
           <UButton
-            :href="`/api/documents/${row.original.id}`"
-            target="_blank"
-            external
-            color="neutral"
-            variant="ghost"
-            :icon="icons.external"
-            :aria-label="`Ouvrir ${row.original.title}`"
-          />
-          <UButton
+            v-else
             :href="`/api/documents/${row.original.id}?telecharger`"
             external
             color="neutral"

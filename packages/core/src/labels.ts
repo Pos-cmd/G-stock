@@ -10,6 +10,7 @@ import type {
   PurchaseOrderStatus,
   ReceivableLevel,
   ReturnRefundMethod,
+  RmbConversion,
   SalePricingMode,
   SaleStatus,
   StockStatus,
@@ -59,6 +60,7 @@ export const PURCHASE_ORDER_STATUS_LABELS: Record<PurchaseOrderStatus, string> =
 export const ALLOCATION_METHOD_LABELS: Record<AllocationMethod, string> = {
   equal: "Parts égales",
   proportional: "Au prorata des voyages",
+  quantity: "Au prorata des quantités",
   value: "Au prorata de la valeur",
   weight: "Au prorata du poids",
 };
@@ -67,6 +69,11 @@ export const FEE_CURRENCY_LABELS: Record<FeeCurrency, string> = {
   fcfa: "FCFA",
   rmb: "RMB",
   usd: "USD",
+};
+
+export const RMB_CONVERSION_LABELS: Record<RmbConversion, string> = {
+  direct: "Directe (RMB → FCFA)",
+  usd: "Via le dollar",
 };
 
 export const PURCHASE_CURRENCY_LABELS: Record<PurchaseCurrency, string> = {
@@ -85,8 +92,16 @@ export const SUGGESTED_FEE_LABELS = [
 ];
 
 export const PRICING_BASIS_LABELS: Record<PricingBasis, string> = {
+  piece: "/ pièce",
   unit: "/ unité",
   weight: "/ tonne",
+};
+
+/** Suffixe court d'un prix fournisseur selon sa base, pour les tableaux et les PDF. */
+export const PRICING_BASIS_SUFFIXES: Record<PricingBasis, string> = {
+  piece: " / pièce",
+  unit: "",
+  weight: " / T",
 };
 
 export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
@@ -123,5 +138,6 @@ export const RECEIVABLE_LEVEL_LABELS: Record<ReceivableLevel, string> = {
 export const SALE_PRICING_MODE_LABELS: Record<SalePricingMode, string> = {
   margin: "% du prix de vente",
   markup: "% sur le revient",
+  piece: "Prix par pièce",
   price: "Prix saisi",
 };

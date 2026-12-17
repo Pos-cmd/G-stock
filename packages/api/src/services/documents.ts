@@ -2,14 +2,22 @@ import { access, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import type { Executor } from "@G-stock/db";
+import { productImages, products } from "@G-stock/db/schema/catalog";
 import { documents } from "@G-stock/db/schema/documents";
 import { purchaseOrders } from "@G-stock/db/schema/purchasing";
 import { ORPCError } from "@orpc/server";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { TDocumentDefinitions } from "pdfmake/interfaces";
 
-import { purchaseOrderDocument, saleReceiptDocument, simulationDocument } from "../pdf/documents";
+import { safeFileName, shortId } from "../file-names";
+import {
+  priceListDocument,
+  purchaseOrderDocument,
+  saleReceiptDocument,
+  simulationDocument,
+} from "../pdf/documents";
+import type { CatalogDetails } from "../pdf/documents";
 import { saleReceiptMobileDocument } from "../pdf/receipt-mobile";
 import { renderPdf } from "../pdf/render";
 import type { DocumentFilters, GeneratedDocumentType } from "../schemas/documents";
@@ -17,27 +25,6 @@ import { getPurchaseOrder } from "./purchases";
 import { getSale } from "./sales";
 import { getSettings } from "./settings";
 import { getSimulation } from "./simulations";
-
-const DIACRITICS = /\p{Mn}/gu;
-const FORBIDDEN_CHARACTERS = /[^\w.-]+/gu;
-const REPEATED_DASHES = /-+/gu;
-const EDGE_DASHES = /^-|-$/gu;
-const MAX_FILE_NAME_LENGTH = 80;
-
-/** Nom de fichier sans accents ni caractères interdits sous Windows. */
-export const safeFileName = (value: string): string =>
-  value
-    .normalize("NFD")
-    .replaceAll(DIACRITICS, "")
-    .replaceAll(FORBIDDEN_CHARACTERS, "-")
-    .replaceAll(REPEATED_DASHES, "-")
-    .replaceAll(EDGE_DASHES, "")
-    .slice(0, MAX_FILE_NAME_LENGTH) || "document";
-
-const SHORT_ID_LENGTH = 6;
-
-/** Fin aléatoire d'un UUID : courte, lisible, et suffisante pour distinguer deux homonymes. */
-const shortId = (id: string): string => id.slice(-SHORT_ID_LENGTH);
 
 interface PreparedDocument {
   definition: TDocumentDefinitions;
@@ -48,16 +35,61 @@ interface PreparedDocument {
   referenceType: string;
 }
 
+/** Formats que le PDF sait afficher : une photo WebP est laissée de côté. */
+const PDF_PHOTO_TYPES: ReadonlySet<string> = new Set(["image/jpeg", "image/png"]);
+
+/** Catégorie, code et photo des articles d'un document. */
+const getCatalogDetails = async (
+  executor: Executor,
+  productIds: readonly (string | null | undefined)[],
+): Promise<CatalogDetails> => {
+  const ids = [...new Set(productIds.filter((id) => typeof id === "string"))];
+  const rows = await executor
+    .select({
+      category: products.category,
+      data: productImages.data,
+      id: products.id,
+      mimeType: productImages.mimeType,
+      reference: products.reference,
+    })
+    .from(products)
+    .leftJoin(productImages, eq(productImages.productId, products.id))
+    .where(inArray(products.id, ids));
+  return new Map(
+    rows.map(({ category, data, id, mimeType, reference }) => {
+      const photo =
+        data && mimeType && PDF_PHOTO_TYPES.has(mimeType)
+          ? `data:${mimeType};base64,${Buffer.from(data).toString("base64")}`
+          : null;
+      return [id, { category, photo, reference }];
+    }),
+  );
+};
+
 const prepare = async (
   executor: Executor,
   type: GeneratedDocumentType,
   referenceId: string,
   company: Parameters<typeof simulationDocument>[1],
 ): Promise<PreparedDocument> => {
-  if (type === "simulation") {
+  if (type === "simulation" || type === "price_list") {
     const simulation = await getSimulation(executor, referenceId);
+    const catalog = await getCatalogDetails(
+      executor,
+      simulation.data.lines.map((line) => line.productId),
+    );
+    if (type === "price_list") {
+      return {
+        definition: priceListDocument(simulation, company, catalog),
+        // Nom vu par le client : pas celui de la simulation, souvent le fournisseur.
+        fileName: `Liste-de-prix-${shortId(simulation.id)}.pdf`,
+        folder: "Simulations",
+        referenceType: "simulation",
+        title: `Liste de prix — ${simulation.name}`,
+      };
+    }
     return {
-      definition: simulationDocument(simulation, company),
+      definition: simulationDocument(simulation, company, catalog),
       fileName: `${safeFileName(simulation.name)}-${shortId(simulation.id)}.pdf`,
       folder: "Simulations",
       referenceType: "simulation",
@@ -86,8 +118,12 @@ const prepare = async (
     };
   }
   const order = await getPurchaseOrder(executor, referenceId);
+  const catalog = await getCatalogDetails(
+    executor,
+    order.items.map((item) => item.productId),
+  );
   return {
-    definition: purchaseOrderDocument(order, company),
+    definition: purchaseOrderDocument(order, company, catalog),
     fileName: `${order.reference}-prix-de-revient.pdf`,
     // Un dossier par commande, pour y ranger aussi les factures et BL.
     folder: path.join("Commandes", order.reference),

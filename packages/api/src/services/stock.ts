@@ -1,6 +1,13 @@
+import { roundFcfa } from "@G-stock/core/currency";
 import type { LotSource, MovementReferenceType } from "@G-stock/core/enums";
+import { formatFcfa, formatQty } from "@G-stock/core/format";
 import { uuidv7 } from "@G-stock/core/ids";
-import { QTY_EPSILON, planFifo, roundQty } from "@G-stock/core/stock";
+import {
+  QTY_EPSILON,
+  costAfterLoss,
+  planFifo,
+  roundQty,
+} from "@G-stock/core/stock";
 import type { Executor } from "@G-stock/db";
 import { user } from "@G-stock/db/schema/auth";
 import { products, suppliers } from "@G-stock/db/schema/catalog";
@@ -49,6 +56,17 @@ export interface AdjustLotParams {
   newQty: number;
   reason: string;
   /** Date de l'inventaire ou de la casse ; aujourd'hui par défaut. */
+  occurredAt?: Date | null;
+  userId?: string | null;
+}
+
+export interface DeclareLotLossParams {
+  lotId: string;
+  qty: number;
+  reason: string;
+  /** Reporter la valeur perdue sur le coût des unités restantes du lot. */
+  chargeToCost: boolean;
+  /** Date de la casse ou du constat ; aujourd'hui par défaut. */
   occurredAt?: Date | null;
   userId?: string | null;
 }
@@ -201,6 +219,81 @@ export const adjustLot = async (
   });
 
   return { delta, lotId: lot.id, qtyRemaining: newQty };
+};
+
+/**
+ * Perte constatée après coup sur un lot (casse, avarie, vol, manquant découvert au déballage) :
+ * la quantité sort du stock avec son motif, en mouvement « perte ». Reportée sur le coût, sa
+ * valeur se répartit sur les unités restantes du lot : la valeur du lot ne change pas et les
+ * prochaines ventes portent la perte dans leur coût. Sinon elle sort du stock à son coût, comme
+ * une perte sèche. Les ventes déjà passées gardent le coût qu'elles ont figé.
+ * À appeler dans une transaction.
+ */
+export const declareLotLoss = async (
+  executor: Executor,
+  params: DeclareLotLossParams
+) => {
+  const reason = params.reason.trim();
+  if (!reason) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "Le motif de la perte est obligatoire",
+    });
+  }
+  const qty = roundQty(params.qty);
+  if (qty <= QTY_EPSILON) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "La quantité perdue doit être supérieure à zéro",
+    });
+  }
+
+  const [lot] = await executor
+    .select()
+    .from(stockLots)
+    .where(eq(stockLots.id, params.lotId));
+  if (!lot) {
+    throw new ORPCError("NOT_FOUND", { message: "Lot introuvable" });
+  }
+  await getActiveProduct(executor, lot.productId);
+  if (qty > lot.qtyRemaining + QTY_EPSILON) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: `Il ne reste que ${formatQty(lot.qtyRemaining)} dans ce lot : la perte ne peut pas dépasser ce reste`,
+    });
+  }
+
+  const qtyRemaining = Math.max(roundQty(lot.qtyRemaining - qty), 0);
+  const unitCostFcfa = params.chargeToCost
+    ? costAfterLoss(lot.unitCostFcfa, lot.qtyRemaining, qty)
+    : lot.unitCostFcfa;
+  const chargedToCost = unitCostFcfa !== lot.unitCostFcfa;
+
+  await executor
+    .update(stockLots)
+    .set({ qtyRemaining, unitCostFcfa })
+    .where(eq(stockLots.id, lot.id));
+  // Le mouvement garde le coût d'avant la perte : sa valeur est celle de la marchandise perdue.
+  await executor.insert(stockMovements).values({
+    createdBy: params.userId ?? null,
+    lotId: lot.id,
+    occurredAt: params.occurredAt ?? new Date(),
+    productId: lot.productId,
+    qty: -qty,
+    reason: chargedToCost
+      ? `${reason} (reportée sur le coût du lot : ${formatFcfa(lot.unitCostFcfa)} → ${formatFcfa(unitCostFcfa)})`
+      : reason,
+    referenceType: "loss",
+    type: "adjustment",
+    unitCostFcfa: lot.unitCostFcfa,
+  });
+
+  return {
+    chargedToCost,
+    lossFcfa: roundFcfa(qty * lot.unitCostFcfa),
+    lostQty: qty,
+    lotId: lot.id,
+    previousUnitCostFcfa: lot.unitCostFcfa,
+    qtyRemaining,
+    unitCostFcfa,
+  };
 };
 
 /** Lots d'un produit qui ont encore du stock, du plus ancien au plus récent (ordre FIFO). */

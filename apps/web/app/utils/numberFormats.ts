@@ -23,9 +23,10 @@ export const RMB_FORMAT = currency("CNY", 2);
 export const RMB_RATE_FORMAT = currency("CNY", 4);
 export const USD_FORMAT = currency("USD", 2);
 
-/** Prix fournisseur dans la devise de la commande. */
+const SUPPLIER_PRICE_FORMATS = { rmb: currency("CNY", 4), usd: currency("USD", 4) } as const;
+/** Prix fournisseur dans la devise de la commande : une pièce peut coûter 0,085 $. */
 export const supplierPriceFormat = (code: PurchaseCurrency): NumberFormat =>
-  code === "usd" ? USD_FORMAT : RMB_FORMAT;
+  SUPPLIER_PRICE_FORMATS[code];
 
 const FEE_FORMATS = { fcfa: FCFA_FORMAT, rmb: RMB_FORMAT, usd: USD_FORMAT } as const;
 /** Frais saisi dans sa devise. */

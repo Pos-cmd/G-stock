@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   DEFAULT_EXCHANGE_RATES,
+  convertPurchaseAmount,
   fcfaPerUnit,
   purchaseAmountToFcfa,
   purchaseAmountToUsd,
@@ -28,7 +29,25 @@ describe("conversions de devises", () => {
     expect(rmbToFcfa(70, { fcfaPerUsd: 600, rmbPerUsd: 7 })).toBe(6000);
   });
 
+  it("convertit au taux direct sans passer par le dollar", () => {
+    const rates = { ...DEFAULT_EXCHANGE_RATES, fcfaPerRmb: 84.5 };
+    expect(rmbToFcfa(100, rates)).toBe(8450);
+    expect(fcfaPerUnit("rmb", rates)).toBe(84.5);
+    // Un montant en dollars garde son propre taux.
+    expect(purchaseAmountToFcfa(10, "usd", rates)).toBe(5980);
+  });
+
+  it("convertit d'une devise d'achat à l'autre", () => {
+    expect(convertPurchaseAmount(10, "usd", "rmb", DEFAULT_EXCHANGE_RATES)).toBeCloseTo(72);
+    expect(convertPurchaseAmount(72, "rmb", "usd", DEFAULT_EXCHANGE_RATES)).toBeCloseTo(10);
+    expect(convertPurchaseAmount(12.5, "rmb", "rmb", DEFAULT_EXCHANGE_RATES)).toBe(12.5);
+    // Taux direct : 10 $ × 598 = 5 980 FCFA, soit 74,75 RMB à 80 FCFA.
+    const rates = { ...DEFAULT_EXCHANGE_RATES, fcfaPerRmb: 80 };
+    expect(convertPurchaseAmount(10, "usd", "rmb", rates)).toBeCloseTo(74.75);
+  });
+
   it("refuse un taux nul", () => {
+    expect(() => rmbToFcfa(10, { ...DEFAULT_EXCHANGE_RATES, fcfaPerRmb: 0 })).toThrow();
     expect(() => rmbToFcfa(10, { fcfaPerUsd: 598, rmbPerUsd: 0 })).toThrow();
   });
 });

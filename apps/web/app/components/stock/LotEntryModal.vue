@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { lotEntrySchema } from "@G-stock/api/schemas/stock";
 import { rmbToFcfa } from "@G-stock/core/currency";
-import { formatFcfa, formatQty } from "@G-stock/core/format";
+import { formatFcfa, formatOrderRates, formatQty } from "@G-stock/core/format";
 import type { FormSubmitEvent } from "@nuxt/ui";
 import { useMutation } from "@tanstack/vue-query";
 import { z } from "zod";
@@ -162,8 +162,7 @@ const onSubmit = async (event: FormSubmitEvent<z.output<typeof formSchema>>) => 
               </UFormField>
               <div class="flex items-center justify-between gap-3 sm:col-span-2">
                 <p class="text-sm text-muted">
-                  Taux : {{ settingsStore.rates.rmbPerUsd }} RMB = 1 $ =
-                  {{ settingsStore.rates.fcfaPerUsd }} FCFA
+                  Taux : {{ formatOrderRates({ currency: "rmb", ...settingsStore.rates }) }}
                   <template v-if="convertedCost !== null">
                     <br />
                     Coût calculé :

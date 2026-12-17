@@ -1746,7 +1746,7 @@ const simulationLine = (key: string, qty: number, markup: number) => {
     qty,
     trips: 1,
     unit: product.def.unit,
-    unitPriceRmb: product.def.rmb,
+    unitPrice: product.def.rmb,
     weightTons: null,
   };
 };
@@ -1771,6 +1771,7 @@ const createSimulations = async (executor: Executor) => {
   const simulations = [
     {
       data: {
+        currency: "rmb" as const,
         fees: simulationFees(2_400_000),
         freightAllocation: "value" as const,
         freightCbm: 4.5,
@@ -1788,6 +1789,7 @@ const createSimulations = async (executor: Executor) => {
     },
     {
       data: {
+        currency: "rmb" as const,
         fees: simulationFees(1_100_000),
         freightAllocation: "value" as const,
         freightCbm: 9,
@@ -1805,6 +1807,7 @@ const createSimulations = async (executor: Executor) => {
     },
     {
       data: {
+        currency: "rmb" as const,
         fees: simulationFees(1_650_000),
         freightAllocation: "value" as const,
         freightCbm: 14,
@@ -2029,11 +2032,13 @@ const main = async () => {
       companyName: "Ets Mensah Import & Fils",
       companyPhone: "+228 22 21 45 67",
       documentsFolder: path.join(DEMO_FOLDER, "documents"),
+      fcfaPerRmb: Math.round((rates.fcfaPerUsd / rates.rmbPerUsd) * 100) / 100,
       fcfaPerUsd: rates.fcfaPerUsd,
       phoneCountryCode: "228",
       receivableAlertDays: 60,
       receivableCriticalDays: 90,
       receivableWarningDays: 30,
+      rmbConversion: "usd",
       rmbPerUsd: rates.rmbPerUsd,
     });
   });

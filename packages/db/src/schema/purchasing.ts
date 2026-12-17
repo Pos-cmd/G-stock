@@ -31,13 +31,15 @@ export const purchaseOrders = sqliteTable(
     status: text("status", { enum: PURCHASE_ORDER_STATUSES })
       .notNull()
       .default("draft"),
-    // Devise des prix fournisseur : RMB (converti via l'USD) ou USD (converti directement).
+    // Devise des prix fournisseur : RMB (converti via l'USD ou au taux direct) ou USD.
     currency: text("currency", { enum: PURCHASE_CURRENCIES })
       .notNull()
       .default("rmb"),
     // Taux figés à la commande : les modifier dans les réglages ne réécrit pas l'historique.
     rmbPerUsd: real("rmb_per_usd").notNull(),
     fcfaPerUsd: real("fcfa_per_usd").notNull(),
+    // Taux direct (FCFA pour 1 RMB) ; null = le RMB passe par le dollar.
+    fcfaPerRmb: real("fcfa_per_rmb"),
     freightCbm: real("freight_cbm").notNull().default(0),
     freightRatePerCbmFcfa: integer("freight_rate_per_cbm_fcfa")
       .notNull()
@@ -87,6 +89,8 @@ export const purchaseOrderItems = sqliteTable(
       .default("unit"),
     // Base du prix à la tonne et de la répartition des frais au poids.
     weightTons: real("weight_tons"),
+    // Pièces par unité de stock, figées à la commande : base d'un prix à la pièce.
+    piecesPerUnit: real("pieces_per_unit"),
     // Quantité réellement reçue (manquants, casse) ; null tant que la réception n'est pas saisie.
     qtyReceived: real("qty_received"),
     // Base de la répartition proportionnelle des frais de transport.

@@ -24,6 +24,21 @@ export const lotAdjustSchema = z.object({
 });
 export type LotAdjustInput = z.input<typeof lotAdjustSchema>;
 
+/** Perte constatée après coup sur un lot (casse, avarie, vol, manquant au déballage). */
+export const lotLossSchema = z.object({
+  /**
+   * Reporter la valeur perdue sur le coût des unités restantes du lot (les prochaines ventes la
+   * portent), plutôt que de la sortir du stock comme une perte sèche.
+   */
+  chargeToCost: z.boolean().default(true),
+  lotId: idSchema,
+  /** Date de la casse ou du constat ; aujourd'hui si vide. */
+  occurredAt: z.date().nullish(),
+  qty: z.number().positive("La quantité perdue doit être supérieure à zéro"),
+  reason: z.string().trim().min(3, "Indiquez le motif de la perte").max(500),
+});
+export type LotLossInput = z.input<typeof lotLossSchema>;
+
 /** Ouvrir des cartons : leurs pièces passent dans le produit « pièce ». */
 export const unpackSchema = z.object({
   /** Date de l'ouverture ; aujourd'hui si vide. */

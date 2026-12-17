@@ -2,10 +2,13 @@
 import { appSettingsSchema } from "@G-stock/api/schemas/settings";
 import type { AppSettings } from "@G-stock/api/schemas/settings";
 import { rmbToFcfa, rmbToUsd } from "@G-stock/core/currency";
+import { RMB_CONVERSIONS } from "@G-stock/core/enums";
 import { formatFcfa, formatRmb, formatUsd } from "@G-stock/core/format";
+import { RMB_CONVERSION_LABELS } from "@G-stock/core/labels";
 import type { FormSubmitEvent } from "@nuxt/ui";
 
 import PagePanel from "~/components/layout/PagePanel.vue";
+import AiSettings from "~/components/settings/AiSettings.vue";
 import BackupStatus from "~/components/settings/BackupStatus.vue";
 import DesktopSettings from "~/components/settings/DesktopSettings.vue";
 import { useSettingsStore } from "~/stores/settings";
@@ -28,11 +31,13 @@ const state = reactive<AppSettings>({
   companyName: "",
   companyPhone: "",
   documentsFolder: "",
+  fcfaPerRmb: 0,
   fcfaPerUsd: 0,
   phoneCountryCode: "",
   receivableAlertDays: 0,
   receivableCriticalDays: 0,
   receivableWarningDays: 0,
+  rmbConversion: "usd",
   rmbPerUsd: 0,
 });
 
@@ -43,9 +48,18 @@ onMounted(async () => {
   }
 });
 
+const isDirect = computed(() => state.rmbConversion === "direct");
+const conversionItems = RMB_CONVERSIONS.map((value) => ({
+  label: RMB_CONVERSION_LABELS[value],
+  value,
+}));
 const previewRates = computed(() =>
-  state.rmbPerUsd > 0 && state.fcfaPerUsd > 0
-    ? { fcfaPerUsd: state.fcfaPerUsd, rmbPerUsd: state.rmbPerUsd }
+  state.rmbPerUsd > 0 && state.fcfaPerUsd > 0 && state.fcfaPerRmb > 0
+    ? {
+        fcfaPerRmb: isDirect.value ? state.fcfaPerRmb : null,
+        fcfaPerUsd: state.fcfaPerUsd,
+        rmbPerUsd: state.rmbPerUsd,
+      }
     : null,
 );
 
@@ -78,7 +92,7 @@ const onSubmit = async (event: FormSubmitEvent<AppSettings>) => {
   <PagePanel
     id="settings"
     title="Paramètres"
-    description="Taux de change, coordonnées de l'entreprise, créances et sauvegardes."
+    description="Taux de change, coordonnées de l'entreprise, créances, sauvegardes et assistance IA."
   >
     <UAlert
       v-if="settingsStore.error"
@@ -99,11 +113,33 @@ const onSubmit = async (event: FormSubmitEvent<AppSettings>) => {
     >
       <UPageCard
         title="Taux de change"
-        description="Utilisés pour convertir les prix fournisseurs (RMB) en FCFA. Une commande garde les taux en vigueur à sa création."
+        description="Proposés à chaque nouvelle simulation ou commande, qui garde ensuite les siens. Le RMB se convertit par le dollar, ou directement en FCFA."
         variant="subtle"
       >
-        <div class="grid gap-4 sm:grid-cols-2">
-          <UFormField label="RMB pour 1 USD" name="rmbPerUsd" required>
+        <UFormField label="Conversion du RMB" name="rmbConversion">
+          <URadioGroup
+            v-model="state.rmbConversion"
+            :items="conversionItems"
+            orientation="horizontal"
+            :ui="{ fieldset: 'gap-x-6' }"
+          />
+        </UFormField>
+        <div class="grid gap-4 sm:grid-cols-3">
+          <UFormField label="FCFA pour 1 RMB" name="fcfaPerRmb" required help="Conversion directe.">
+            <UInputNumber
+              v-model="state.fcfaPerRmb"
+              :min="0"
+              :step="0.5"
+              :format-options="FCFA_RATE_FORMAT"
+              class="w-full sm:w-48"
+            />
+          </UFormField>
+          <UFormField
+            label="RMB pour 1 USD"
+            name="rmbPerUsd"
+            required
+            help="Conversion via le dollar."
+          >
             <UInputNumber
               v-model="state.rmbPerUsd"
               :min="0"
@@ -112,7 +148,12 @@ const onSubmit = async (event: FormSubmitEvent<AppSettings>) => {
               class="w-full sm:w-48"
             />
           </UFormField>
-          <UFormField label="FCFA pour 1 USD" name="fcfaPerUsd" required>
+          <UFormField
+            label="FCFA pour 1 USD"
+            name="fcfaPerUsd"
+            required
+            help="Achats en dollars, et conversion via le dollar."
+          >
             <UInputNumber
               v-model="state.fcfaPerUsd"
               :min="0"
@@ -130,8 +171,10 @@ const onSubmit = async (event: FormSubmitEvent<AppSettings>) => {
           <UIcon :name="icons.exchangeRate" class="text-muted size-4" />
           <span>{{ formatRmb(SAMPLE_AMOUNT_RMB) }}</span>
           <span class="text-muted">→</span>
-          <span>{{ formatUsd(rmbToUsd(SAMPLE_AMOUNT_RMB, previewRates)) }}</span>
-          <span class="text-muted">→</span>
+          <template v-if="!isDirect">
+            <span>{{ formatUsd(rmbToUsd(SAMPLE_AMOUNT_RMB, previewRates)) }}</span>
+            <span class="text-muted">→</span>
+          </template>
           <strong class="text-highlighted">{{
             formatFcfa(rmbToFcfa(SAMPLE_AMOUNT_RMB, previewRates))
           }}</strong>
@@ -271,8 +314,9 @@ const onSubmit = async (event: FormSubmitEvent<AppSettings>) => {
     </UForm>
 
     <!-- Réglages appliqués aussitôt, hors du formulaire « Enregistrer ». -->
-    <div v-if="desktop.isDesktop" class="mx-auto mt-6 max-w-3xl">
-      <DesktopSettings />
+    <div class="mx-auto mt-6 max-w-3xl space-y-6">
+      <AiSettings />
+      <DesktopSettings v-if="desktop.isDesktop" />
     </div>
   </PagePanel>
 </template>

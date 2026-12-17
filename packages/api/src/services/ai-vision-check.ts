@@ -1,0 +1,6 @@
+/** Nombre écrit sur l'image de test : un modèle qui ne voit pas les images ne peut pas le donner. */
+export const VISION_CHECK_NUMBER = "4729";
+
+/** Petite image PNG (220 × 110) où ce nombre est écrit en noir sur blanc, en base64. */
+export const VISION_CHECK_IMAGE =
+  "iVBORw0KGgoAAAANSUhEUgAAANwAAABuAQMAAAB2lu+8AAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAGUExURQAAAP///6XZn90AAAAJcEhZcwAADsMAAA7DAcdvqGQAAAGbSURBVEjH7dXLbcQgEADQsYjkSyRKcCORKA1KcymUwJEDgszHXoY1zjlKbGmtXZ74zgwL7f5J8OCD/xl3i6/gBgwuA8DSKn5aATsgHIhvj21mignAtUjdO9YTI8DWduresZyI7bYF6t4xn4jta4MbxNdagcbumBQaQqswHljBBlNgmyF2cnEp4PdV4c4riDidT4j4TWEQtIwZWrrivuGIecl4UEahbCw4HJExK6yC8CP6Fq9YFsIqh/WOmbEIGsKlYzKM3JIuuBLmE3GfCqMgTxTXMuJuCWXnO6KPGjfGVXIToxIUBkcopx1s5ci+EAQ5iLC9oyfkZMeItgHxaBg3yUPKso5FMGycap7ysyPu/oX0O8KHQiPI2bBQ22fHJCjZYGiar464QUYqkECbBXXwWD0AuGZCydg5VikEFWyFRYrvgpwIWWp5jkcg5xipNeqkVkgVVIZyEOTlB0Yf52jfkcMtKBXsdnuPY2WfWAXHC4PRHNgmmDhYB7pbDOP1NiLmUJvgeTsu93i9bxW+39Tjc6znV/zpPPjgH8dvIFUdnWc8FmUAAAAASUVORK5CYII=";

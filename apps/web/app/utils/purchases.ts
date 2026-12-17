@@ -1,8 +1,17 @@
+import { hasDirectRmbRate } from "@G-stock/core/currency";
+import type { ExchangeRates } from "@G-stock/core/currency";
 import type { AllocationMethod, FeeCurrency } from "@G-stock/core/enums";
 import { formatCurrency, formatFcfa, formatQty } from "@G-stock/core/format";
 import { ALLOCATION_METHOD_LABELS } from "@G-stock/core/labels";
 import { computeFeesFcfa } from "@G-stock/core/purchasing";
 import type { LandedCostFees } from "@G-stock/core/purchasing";
+
+/** Taux utilisables pendant la saisie : un champ vidé compte pour 1, pas pour une erreur. */
+export const usableRates = (rates: ExchangeRates): ExchangeRates => ({
+  fcfaPerRmb: hasDirectRmbRate(rates) ? rates.fcfaPerRmb || 1 : null,
+  fcfaPerUsd: rates.fcfaPerUsd > 0 ? rates.fcfaPerUsd : 1,
+  rmbPerUsd: rates.rmbPerUsd > 0 ? rates.rmbPerUsd : 1,
+});
 
 /** Une ligne de frais telle qu'affichée dans le récapitulatif du prix de revient. */
 export interface FeeLineDisplay {

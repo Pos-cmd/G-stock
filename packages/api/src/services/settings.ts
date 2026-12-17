@@ -3,6 +3,8 @@ import { homedir } from "node:os";
 import path from "node:path";
 
 import { DEFAULT_EXCHANGE_RATES } from "@G-stock/core/currency";
+import { RMB_CONVERSIONS } from "@G-stock/core/enums";
+import type { RmbConversion } from "@G-stock/core/enums";
 import type { Executor } from "@G-stock/db";
 import { settings } from "@G-stock/db/schema/settings";
 import { sql } from "drizzle-orm";
@@ -12,10 +14,11 @@ import type { AppSettings } from "../schemas/settings";
 type NumericSetting = {
   [K in keyof AppSettings]: AppSettings[K] extends number ? K : never;
 }[keyof AppSettings];
-type TextSetting = Exclude<keyof AppSettings, NumericSetting>;
+type TextSetting = Exclude<keyof AppSettings, NumericSetting | "rmbConversion">;
 
 const NUMERIC_KEYS = {
   backupKeep: "backup_keep",
+  fcfaPerRmb: "fcfa_per_rmb",
   fcfaPerUsd: "fcfa_per_usd",
   receivableAlertDays: "receivable_alert_days",
   receivableCriticalDays: "receivable_critical_days",
@@ -31,6 +34,11 @@ const TEXT_KEYS = {
   documentsFolder: "documents_folder",
   phoneCountryCode: "phone_country_code",
 } as const satisfies Record<TextSetting, string>;
+
+const RMB_CONVERSION_KEY = "rmb_conversion";
+
+const isRmbConversion = (value: string | undefined): value is RmbConversion =>
+  (RMB_CONVERSIONS as readonly (string | undefined)[]).includes(value);
 
 /** Nombre de sauvegardes conservées par défaut : un mois de sauvegardes quotidiennes. */
 const DEFAULT_BACKUP_KEEP = 30;
@@ -64,11 +72,14 @@ const defaultSettings = (): AppSettings => ({
   companyName: "",
   companyPhone: "",
   documentsFolder: defaultDocumentsFolder(),
+  // 598 ÷ 7,2 ≈ 83,06 : le taux direct part de l'équivalent des taux par défaut.
+  fcfaPerRmb: 83.06,
   fcfaPerUsd: DEFAULT_EXCHANGE_RATES.fcfaPerUsd,
   phoneCountryCode: "",
   receivableAlertDays: 60,
   receivableCriticalDays: 90,
   receivableWarningDays: 30,
+  rmbConversion: "usd",
   rmbPerUsd: DEFAULT_EXCHANGE_RATES.rmbPerUsd,
 });
 
@@ -91,6 +102,10 @@ export const getSettings = async (executor: Executor): Promise<AppSettings> => {
       result[name] = value;
     }
   }
+  const conversion = values.get(RMB_CONVERSION_KEY);
+  if (isRmbConversion(conversion)) {
+    result.rmbConversion = conversion;
+  }
   return result;
 };
 
@@ -109,6 +124,7 @@ export const updateSettings = async (
         key: TEXT_KEYS[name],
         value: input[name],
       })),
+      { key: RMB_CONVERSION_KEY, value: input.rmbConversion },
     ])
     .onConflictDoUpdate({
       set: { updatedAt: new Date(), value: sql`excluded.value` },

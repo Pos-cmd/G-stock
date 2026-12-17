@@ -11,6 +11,7 @@ import {
   supplierPaymentCancelSchema,
   supplierPaymentInputSchema,
 } from "../schemas/purchases";
+import { deleteFiles } from "../services/attachments";
 import {
   cancelSupplierPayment,
   correctPurchaseOrder,
@@ -78,7 +79,13 @@ export const purchasesRouter = {
 
   remove: protectedProcedure
     .input(byIdSchema)
-    .handler(({ context, input }) => removePurchaseOrder(context.db, input.id)),
+    .handler(async ({ context, input }) => {
+      const { id, orphanFiles } = await context.db.transaction((tx) =>
+        removePurchaseOrder(tx, input.id)
+      );
+      await deleteFiles(orphanFiles);
+      return { id };
+    }),
 
   saveReception: protectedProcedure
     .input(purchaseReceptionSchema)

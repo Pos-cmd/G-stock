@@ -16,6 +16,8 @@ export const MOVEMENT_REFERENCE_TYPES = [
   "sale",
   "manual",
   "unpack",
+  // Perte constatée après coup sur un lot (casse, avarie, vol) : un ajustement avec son motif.
+  "loss",
 ] as const;
 export type MovementReferenceType = (typeof MOVEMENT_REFERENCE_TYPES)[number];
 
@@ -36,12 +38,20 @@ export const ALLOCATION_METHODS = [
   "equal",
   "weight",
   "value",
+  "quantity",
 ] as const;
 export type AllocationMethod = (typeof ALLOCATION_METHODS)[number];
 
-/** Base du prix d'achat d'une ligne : par unité de stock, ou à la tonne. */
-export const PRICING_BASES = ["unit", "weight"] as const;
+/**
+ * Base du prix d'achat d'une ligne : par unité de stock, à la tonne, ou par pièce contenue dans
+ * l'unité (prix d'une pièce × pièces par carton × nombre de cartons).
+ */
+export const PRICING_BASES = ["unit", "weight", "piece"] as const;
 export type PricingBasis = (typeof PRICING_BASES)[number];
+
+/** Conversion du RMB en FCFA : par le dollar (deux taux), ou par un taux direct. */
+export const RMB_CONVERSIONS = ["usd", "direct"] as const;
+export type RmbConversion = (typeof RMB_CONVERSIONS)[number];
 
 /** Devise dans laquelle un frais d'approche a été payé ; il est converti en FCFA. */
 export const FEE_CURRENCIES = ["fcfa", "usd", "rmb"] as const;
@@ -79,14 +89,34 @@ export const RECEIVABLE_LEVELS = [
 export type ReceivableLevel = (typeof RECEIVABLE_LEVELS)[number];
 
 /** Fixation du prix de vente dans le simulateur. */
-export const SALE_PRICING_MODES = ["markup", "margin", "price"] as const;
+export const SALE_PRICING_MODES = ["markup", "margin", "price", "piece"] as const;
 export type SalePricingMode = (typeof SALE_PRICING_MODES)[number];
+
+/** Fournisseurs d'IA proposés ; chacun est décrit dans le catalogue `ai-providers.ts`. */
+export const AI_PROVIDERS = [
+  "anthropic",
+  "openai",
+  "google",
+  "mistral",
+  "deepseek",
+  "qwen",
+  "moonshot",
+  "zhipu",
+  "minimax",
+  "doubao",
+  "siliconflow",
+  "openrouter",
+  "ollama",
+  "openai_compatible",
+] as const;
+export type AiProvider = (typeof AI_PROVIDERS)[number];
 
 export const DOCUMENT_TYPES = [
   "receipt",
   "receipt_mobile",
   "cost_sheet",
   "simulation",
+  "price_list",
   "purchase_order",
 ] as const;
 export type DocumentType = (typeof DOCUMENT_TYPES)[number];

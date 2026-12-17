@@ -5,6 +5,8 @@ export interface ExchangeRates {
   rmbPerUsd: number;
   /** FCFA pour 1 USD (ex : 598) */
   fcfaPerUsd: number;
+  /** Taux direct : FCFA pour 1 RMB (ex : 84). Vide : le RMB passe par le dollar. */
+  fcfaPerRmb?: number | null;
 }
 
 export const DEFAULT_EXCHANGE_RATES = {
@@ -12,8 +14,15 @@ export const DEFAULT_EXCHANGE_RATES = {
   rmbPerUsd: 7.2,
 } as const satisfies ExchangeRates;
 
+/** Le RMB est-il converti directement en FCFA, sans passer par le dollar ? */
+export const hasDirectRmbRate = (
+  rates: ExchangeRates,
+): rates is ExchangeRates & { fcfaPerRmb: number } =>
+  rates.fcfaPerRmb !== null && rates.fcfaPerRmb !== undefined;
+
 const assertValidRates = (rates: ExchangeRates): void => {
-  if (rates.rmbPerUsd <= 0 || rates.fcfaPerUsd <= 0) {
+  const directRateInvalid = hasDirectRmbRate(rates) && rates.fcfaPerRmb <= 0;
+  if (rates.rmbPerUsd <= 0 || rates.fcfaPerUsd <= 0 || directRateInvalid) {
     throw new Error("Les taux de change doivent être strictement positifs");
   }
 };
@@ -31,15 +40,32 @@ export const usdToFcfa = (amountUsd: number, rates: ExchangeRates): number => {
   return amountUsd * rates.fcfaPerUsd;
 };
 
-/** RMB → USD → FCFA, arrondi au FCFA. */
-export const rmbToFcfa = (amountRmb: number, rates: ExchangeRates): number =>
-  roundFcfa(usdToFcfa(rmbToUsd(amountRmb, rates), rates));
+/** RMB → FCFA au taux direct s'il est donné, sinon RMB → USD → FCFA ; arrondi au FCFA. */
+export const rmbToFcfa = (amountRmb: number, rates: ExchangeRates): number => {
+  assertValidRates(rates);
+  return roundFcfa(
+    hasDirectRmbRate(rates)
+      ? amountRmb * rates.fcfaPerRmb
+      : usdToFcfa(rmbToUsd(amountRmb, rates), rates),
+  );
+};
 
-/** FCFA pour 1 unité de la devise d'achat : l'USD directement, le RMB via l'USD. */
+/** FCFA pour 1 unité de la devise d'achat : le RMB au taux direct, ou via l'USD à défaut. */
 export const fcfaPerUnit = (currency: PurchaseCurrency, rates: ExchangeRates): number => {
   assertValidRates(rates);
-  return currency === "usd" ? rates.fcfaPerUsd : rates.fcfaPerUsd / rates.rmbPerUsd;
+  if (currency === "usd") {
+    return rates.fcfaPerUsd;
+  }
+  return hasDirectRmbRate(rates) ? rates.fcfaPerRmb : rates.fcfaPerUsd / rates.rmbPerUsd;
 };
+
+/** Montant passé d'une devise d'achat à l'autre, aux taux donnés (par le FCFA). */
+export const convertPurchaseAmount = (
+  amount: number,
+  from: PurchaseCurrency,
+  to: PurchaseCurrency,
+  rates: ExchangeRates,
+): number => (from === to ? amount : (amount * fcfaPerUnit(from, rates)) / fcfaPerUnit(to, rates));
 
 export const purchaseAmountToUsd = (
   amount: number,
@@ -47,7 +73,7 @@ export const purchaseAmountToUsd = (
   rates: ExchangeRates,
 ): number => (currency === "usd" ? amount : rmbToUsd(amount, rates));
 
-/** Prix fournisseur en FCFA, arrondi : USD → FCFA directement, RMB → USD → FCFA. */
+/** Prix fournisseur en FCFA, arrondi : USD → FCFA, RMB → FCFA (direct ou via l'USD). */
 export const purchaseAmountToFcfa = (
   amount: number,
   currency: PurchaseCurrency,

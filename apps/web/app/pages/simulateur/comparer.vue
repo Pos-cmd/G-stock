@@ -3,6 +3,7 @@ import { MAX_COMPARED_ITEMS } from "@G-stock/api/schemas/comparison";
 import type { ComparisonItem } from "@G-stock/api/schemas/comparison";
 import { compareValues } from "@G-stock/core/comparison";
 import type { Preference } from "@G-stock/core/comparison";
+import { fcfaPerUnit } from "@G-stock/core/currency";
 import {
   formatCurrency,
   formatDate,
@@ -11,6 +12,7 @@ import {
   formatRmb,
   formatUsd,
 } from "@G-stock/core/format";
+import { PRICING_BASIS_SUFFIXES } from "@G-stock/core/labels";
 import { keepPreviousData, useQuery } from "@tanstack/vue-query";
 
 import CompareCell from "~/components/comparison/CompareCell.vue";
@@ -170,15 +172,22 @@ const metrics: Metric[] = [
   },
   {
     format: formatRate,
+    label: "FCFA pour 1 RMB",
+    preference: "lower",
+    value: (c) => (c.currency === "rmb" ? fcfaPerUnit("rmb", c) : null),
+  },
+  {
+    format: formatRate,
     label: "RMB pour 1 $",
     preference: "higher",
-    value: (c) => c.rmbPerUsd,
+    // Sans effet sur une colonne en dollars, ou en RMB au taux direct.
+    value: (c) => (c.currency === "rmb" && c.fcfaPerRmb === null ? c.rmbPerUsd : null),
   },
   {
     format: formatRate,
     label: "FCFA pour 1 $",
     preference: "lower",
-    value: (c) => c.fcfaPerUsd,
+    value: (c) => (c.currency === "usd" || c.fcfaPerRmb === null ? c.fcfaPerUsd : null),
   },
   {
     format: formatFcfa,
@@ -259,7 +268,7 @@ const productRows = computed(() =>
 const formatProductValue = (cell: ProductCell) => (value: number) => {
   if (productMetric.value === "supplier") {
     const price = formatCurrency(value, cell?.currency ?? "rmb");
-    return `${price}${cell?.pricingBasis === "weight" ? " / T" : ""}`;
+    return `${price}${PRICING_BASIS_SUFFIXES[cell?.pricingBasis ?? "unit"]}`;
   }
   return formatFcfa(value);
 };

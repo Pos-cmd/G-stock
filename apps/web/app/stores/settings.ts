@@ -3,6 +3,9 @@ import { DEFAULT_EXCHANGE_RATES } from "@G-stock/core/currency";
 import type { ExchangeRates } from "@G-stock/core/currency";
 import { defineStore } from "pinia";
 
+/** 598 ÷ 7,2 : le taux direct proposé tant que les réglages ne sont pas chargés. */
+const DEFAULT_DIRECT_RATE = 83.06;
+
 /** Réglages de l'application (taux de change…), chargés une fois et partagés par tous les écrans. */
 export const useSettingsStore = defineStore("settings", () => {
   const { $orpc } = useNuxtApp();
@@ -14,11 +17,15 @@ export const useSettingsStore = defineStore("settings", () => {
   const rates = computed<ExchangeRates>(() =>
     settings.value
       ? {
+          fcfaPerRmb: settings.value.rmbConversion === "direct" ? settings.value.fcfaPerRmb : null,
           fcfaPerUsd: settings.value.fcfaPerUsd,
           rmbPerUsd: settings.value.rmbPerUsd,
         }
       : DEFAULT_EXCHANGE_RATES,
   );
+
+  /** Taux direct enregistré, même si la conversion passe aujourd'hui par le dollar. */
+  const directRmbRate = computed(() => settings.value?.fcfaPerRmb ?? DEFAULT_DIRECT_RATE);
 
   // Un seul chargement à la fois : les appels simultanés attendent le même.
   let pending: Promise<void> | null = null;
@@ -49,5 +56,5 @@ export const useSettingsStore = defineStore("settings", () => {
     settings.value = await $orpc.settings.update.call(input);
   };
 
-  return { error, load, loading, rates, save, settings };
+  return { directRmbRate, error, load, loading, rates, save, settings };
 });

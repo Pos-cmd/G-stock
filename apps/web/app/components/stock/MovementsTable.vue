@@ -185,6 +185,15 @@ const columns = computed<TableColumn<StockMovementRow>[]>(() => [
           {{ MOVEMENT_TYPE_LABELS[row.original.type] }}
         </UBadge>
         <UBadge
+          v-if="row.original.referenceType === 'loss'"
+          color="error"
+          variant="outline"
+          size="sm"
+          :icon="icons.stockMissing"
+        >
+          Perte
+        </UBadge>
+        <UBadge
           v-if="row.original.voided"
           color="neutral"
           variant="outline"
