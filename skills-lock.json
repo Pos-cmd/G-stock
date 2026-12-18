@@ -13,12 +13,6 @@
       "skillPath": "skills/animate/SKILL.md",
       "computedHash": "588a8f7b37c3f37762ad10a552a74b6d6b608c720ea00d9dd798e0d50416100a"
     },
-    "animate-expo": {
-      "source": "emilkowalski/skill",
-      "sourceType": "github",
-      "skillPath": "skills/animate-expo/SKILL.md",
-      "computedHash": "3cbc0a9466a1404de98bec73eb6789257556e632f82c58319308a64ff42a5771"
-    },
     "animation-performance": {
       "source": "emilkowalski/skill",
       "sourceType": "github",
@@ -42,12 +36,6 @@
       "sourceType": "github",
       "skillPath": "skills/apple-design/SKILL.md",
       "computedHash": "118d450c2d6ca54fee5f56cf8883fa3231bc2d917bb8f5a3f87488162c55fac9"
-    },
-    "ask-sonner": {
-      "source": "emilkowalski/skill",
-      "sourceType": "github",
-      "skillPath": "skills/ask-sonner/SKILL.md",
-      "computedHash": "3d53f948bd8b19993b70d66929f70fa5ddb44bca6018e2c29f9cec6c8bf2b9cf"
     },
     "authentic-product-representation": {
       "source": "dembrandt/dembrandt-skills",
@@ -408,12 +396,6 @@
       "sourceType": "github",
       "skillPath": "skills/wcag-accessibility/SKILL.md",
       "computedHash": "9357bcb3bad032a8d2b8c94646e24756bbf68ac699a70c26af235ae9bc22ec78"
-    },
-    "write-swift": {
-      "source": "emilkowalski/skill",
-      "sourceType": "github",
-      "skillPath": "skills/write-swift/SKILL.md",
-      "computedHash": "aba96f69500a765c53e6230e036aacaf1e98f81d5eefd1a15d10d6706dd27b97"
     }
   }
 }

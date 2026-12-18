@@ -1,14 +1,30 @@
 {
+  "permissions": {
+    "ask": ["Edit(/.claude/settings*.json)", "Edit(/.claude/hooks/**)", "Edit(/scripts/check.sh)"]
+  },
   "hooks": {
     "PostToolUse": [
       {
+        "matcher": "Write|Edit",
         "hooks": [
           {
-            "command": "pnpm exec ultracite fix --hook",
-            "type": "command"
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/format-new-file.mjs"]
           }
-        ],
-        "matcher": "Write|Edit"
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/on-stop.mjs"],
+            "timeout": 600
+          }
+        ]
       }
     ]
   }
